@@ -20,7 +20,7 @@ async function boot(){
   if(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)db.vapid={publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE};
   if(!db.vapid)db.vapid=webpush.generateVAPIDKeys();
   webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',db.vapid.publicKey,db.vapid.privateKey);
-  await flush();server.listen(process.env.PORT||3000,()=>console.log('listening'));
+  await flush();server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
 }
 
 const zlib=require('zlib');
