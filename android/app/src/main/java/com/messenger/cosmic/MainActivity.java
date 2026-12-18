@@ -60,28 +60,34 @@ public class MainActivity extends Activity {
     }
 
     private void sendContactsToWeb() {
-        JSONArray contacts = new JSONArray();
-        Cursor cursor = null;
-        try {
-            cursor = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
-                    null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC");
-            if (cursor != null) {
-                int nameCol = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME);
-                int phoneCol = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
-                while (cursor.moveToNext() && contacts.length() < 500) {
-                    JSONObject item = new JSONObject();
-                    item.put("name", nameCol >= 0 ? cursor.getString(nameCol) : "");
-                    item.put("tel", phoneCol >= 0 ? cursor.getString(phoneCol) : "");
-                    contacts.put(item);
+        // Read the address book off the UI thread so large contact lists do not freeze the app.
+        new Thread(() -> {
+            JSONArray contacts = new JSONArray();
+            Cursor cursor = null;
+            try {
+                cursor = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                        null, null, null);
+                if (cursor != null) {
+                    int nameCol = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME);
+                    int phoneCol = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
+                    while (cursor.moveToNext() && contacts.length() < 500) {
+                        JSONObject item = new JSONObject();
+                        item.put("name", nameCol >= 0 ? cursor.getString(nameCol) : "");
+                        item.put("tel", phoneCol >= 0 ? cursor.getString(phoneCol) : "");
+                        contacts.put(item);
+                    }
                 }
+            } catch (Exception ignored) {
+            } finally {
+                if (cursor != null) cursor.close();
             }
-        } catch (Exception ignored) {
-        } finally {
-            if (cursor != null) cursor.close();
-        }
-        String payload = contacts.toString();
-        if (webView != null) webView.evaluateJavascript("window.snichatContactsReady && window.snichatContactsReady(" + JSONObject.quote(payload) + ")", null);
+            final String payload = contacts.toString();
+            runOnUiThread(() -> {
+                if (webView != null) webView.evaluateJavascript(
+                        "window.snichatContactsReady && window.snichatContactsReady(" + JSONObject.quote(payload) + ")", null);
+            });
+        }, "snichat-contacts-loader").start();
     }
 
     private void ensureNotificationChannel() {
