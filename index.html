@@ -237,6 +237,32 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
  .fab:active,.mic:active,.attach:active,.emo:active{transform:scale(.94)}
 }
 
+
+/* SMOOTHER COSMIC MOTION */
+@media(prefers-reduced-motion:no-preference){
+ :root{--motion-smooth:cubic-bezier(.22,.8,.24,1);--motion-soft:cubic-bezier(.2,.7,.25,1)}
+ .login{animation:cosmicEnter .62s var(--motion-smooth) both}
+ .ov{animation:veilIn .28s ease-out both}
+ .sheet{animation:sheetRise .42s var(--motion-smooth) both;will-change:transform,opacity}
+ .m{animation:messageArrive .32s var(--motion-smooth) both}
+ .c{transition:background-color .28s var(--motion-soft),transform .28s var(--motion-smooth),box-shadow .28s var(--motion-soft)}
+ .hd .ib,.btn,.fab,.send,.mic,.attach,.emo,.sw,.tile,.seg button,.fld input,.sheet input,.bar input,.search-wrap{
+  transition:background-color .28s var(--motion-soft),border-color .28s var(--motion-soft),color .28s var(--motion-soft),box-shadow .3s var(--motion-soft),transform .28s var(--motion-smooth),filter .28s var(--motion-soft)
+ }
+ .btn:active,.fab:active,.send:active,.mic:active,.attach:active,.emo:active,.hd .ib:active{transform:scale(.96)}
+ .sw.sel{transform:scale(1.045)}
+ .tile{transition:transform .28s var(--motion-smooth),border-color .28s var(--motion-soft),box-shadow .28s var(--motion-soft)}
+ .tile:active{transform:scale(.975)}
+ #msgs{scroll-behavior:smooth;scrollbar-gutter:stable}
+}
+@keyframes cosmicEnter{from{opacity:0;transform:translate3d(0,18px,0);filter:blur(3px)}to{opacity:1;transform:translate3d(0,0,0);filter:blur(0)}}
+@keyframes veilIn{from{opacity:0}to{opacity:1}}
+@keyframes sheetRise{from{opacity:.7;transform:translate3d(0,28px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes messageArrive{from{opacity:0;transform:translate3d(0,8px,0) scale(.985)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+@media(prefers-reduced-motion:reduce){
+ .login,.ov,.sheet,.m{animation:none!important}
+}
+
 </style>
 </head>
 <body>
