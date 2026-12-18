@@ -92,6 +92,19 @@ const server=http.createServer(async(req,res)=>{
     if(u.pathname==='/auth/logout'){
       const u=db.users[b.me],h=hashToken(b.tok);if(u&&typeof u==='object'&&Array.isArray(u.tokenHashes)){u.tokenHashes=u.tokenHashes.filter(x=>x!==h);save()}res.end('ok');return;
     }
+    if(u.pathname==='/profile/get'){
+      const phone=String(b.phone||'');if(!validPhone(phone)){res.writeHead(400).end();return}
+      const profile=db.profiles[phone]||{},user=db.users[phone];
+      const name=String(profile.name||(user&&typeof user==='object'?user.name:'')||'').slice(0,30);
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phone,name,avatar:typeof profile.avatar==='string'?profile.avatar:''}));return;
+    }
+    if(u.pathname==='/profile/update'){
+      const name=String(b.name||'').trim().slice(0,30),avatar=String(b.avatar||'');
+      if(avatar.length>120000||(avatar&&!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(avatar))){res.writeHead(400).end('invalid avatar');return}
+      db.profiles[b.me]={name,avatar,updatedAt:Date.now()};
+      if(db.users[b.me]&&typeof db.users[b.me]==='object')db.users[b.me].name=name;
+      save();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phone:b.me,name,avatar}));return;
+    }
     if(u.pathname==='/presence'){
       db.presence[b.me]=Date.now();save();res.end('ok');return;
     }
