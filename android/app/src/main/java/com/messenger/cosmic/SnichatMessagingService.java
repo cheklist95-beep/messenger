@@ -16,6 +16,11 @@ public class SnichatMessagingService extends FirebaseMessagingService {
     private static final String CHANNEL_ID = "snichat_messages";
 
     @Override
+    public void onNewToken(String token) {
+        getSharedPreferences("snichat_push", MODE_PRIVATE).edit().putString("fcm_token", token).apply();
+    }
+
+    @Override
     public void onMessageReceived(RemoteMessage message) {
         String title = message.getNotification() != null && message.getNotification().getTitle() != null
                 ? message.getNotification().getTitle() : message.getData().getOrDefault("title", "snichat");
