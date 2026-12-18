@@ -475,7 +475,7 @@ function openChat(p){
   view={t:'chat',p};markRead(p);app.textContent='';app.removeAttribute('style');loadPresence(p);loadProfile(p).then(()=>{if(view.t==='chat'&&view.p===p){const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(p))}}).catch(()=>{});
   const hd=header();const back=el('button','ib','←');back.onclick=()=>{markRead(p);home()};
   const t=el('div','t');t.append(el('b','',nameOf(p)));
-  const s=el('small');s.append(el('span','dot'),el('span','stx',status));t.append(s,el('small','pl','+ '+p+' · '+presenceLabel(p))); 
+  t.append(el('small','pl',presenceLabel(p))); 
   hd.append(back,avatar(p),t);
   const box=el('div');box.id='msgs';applyBg(box);const bar=el('div','bar');
   const inp=el('input');inp.placeholder='Сообщение';inp.autocomplete='off';const sb=el('button','send','➤');
