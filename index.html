@@ -668,13 +668,22 @@ function addSheet(){
   };
   pick.onclick=async()=>{
     e.textContent='';results.textContent='';
-    if(!navigator.contacts||typeof navigator.contacts.select!=='function'){
-      e.textContent='Браузер не поддерживает выбор контактов. Открой мессенджер в Chrome на Android или добавь номер вручную.';
+    const native=window.SnichatNativePush&&typeof window.SnichatNativePush.requestContacts==='function';
+    if(!native&&(!navigator.contacts||typeof navigator.contacts.select!=='function')){
+      e.textContent='Это устройство не поддерживает выбор контактов. Добавьте номер вручную.';
       return;
     }
     pick.disabled=true;pick.textContent='Загружаем контакты…';
     try{
-      const chosen=await navigator.contacts.select(['name','tel'],{multiple:true});
+      let chosen;
+      if(native){
+        chosen=await new Promise((resolve,reject)=>{
+          const timeout=setTimeout(()=>{window.snichatContactsResolve=null;reject(new Error('Не удалось получить контакты. Попробуйте ещё раз.'))},30000);
+          window.snichatContactsResolve=raw=>{clearTimeout(timeout);window.snichatContactsResolve=null;try{resolve(JSON.parse(raw).map(c=>({name:[c.name||''],tel:[c.tel||'']})))}catch(_){reject(new Error('Не удалось прочитать контакты'))}};
+          window.snichatContactsDenied=()=>{clearTimeout(timeout);window.snichatContactsResolve=null;reject(new Error('Разрешите доступ к контактам в настройках Android.'))};
+          window.SnichatNativePush.requestContacts();
+        });
+      }else chosen=await navigator.contacts.select(['name','tel'],{multiple:true});
       const names={};
       const phones=[...new Set(chosen.flatMap(c=>(c.tel||[]).map(digits).filter(p=>p.length>=7&&p.length<=15&&p!==me)))].slice(0,100);
       chosen.forEach(c=>(c.tel||[]).forEach(raw=>{const p=digits(raw);if(phones.includes(p)&&!names[p])names[p]=(c.name||[])[0]||('+'+p)}));
