@@ -11,3 +11,4 @@ self.addEventListener('notificationclick',e=>{
   e.notification.close();
   e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>cs.length?cs[0].focus():self.clients.openWindow('/')));
 });
+self.addEventListener('fetch',()=>{});
