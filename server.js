@@ -70,6 +70,16 @@ const server=http.createServer(async(req,res)=>{
       if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true}));return;
     }
+    if(u.pathname==='/contacts/match'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
+      const phones=Array.isArray(b.phones)?[...new Set(b.phones.slice(0,100).map(x=>String(x)).filter(x=>validPhone(x)&&x!==String(b.me)))]:[];
+      const contacts=phones.filter(phone=>Object.prototype.hasOwnProperty.call(db.users,phone)).map(phone=>{
+        const user=db.users[phone],profile=db.profiles[phone]||{};
+        const name=String(profile.name||(user&&typeof user==='object'?user.name:'')||'').trim().slice(0,30);
+        return {phone,name};
+      });
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({contacts}));return;
+    }
     if(u.pathname==='/auth/register'||u.pathname==='/auth/login'){
       const me=String(b.me||''),pw=String(b.password||''),ip=req.socket.remoteAddress||'unknown';
       if(!validPhone(me)||pw.length<10||pw.length>128){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Введите корректный номер и пароль от 10 до 128 символов'}));return}
