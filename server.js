@@ -82,10 +82,54 @@ const live={},livePresence={};
 const auth=(me,tok)=>{me=String(me||'');if(!validPhone(me)||typeof tok!=='string'||tok.length<32)return false;const u=db.users[me];if(typeof u==='string')return u===tok;return !!(u&&((u.tokenHash&&u.tokenHash===hashToken(tok))||(Array.isArray(u.tokenHashes)&&u.tokenHashes.includes(hashToken(tok)))));};
 const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml'};
 function body(req){return new Promise(r=>{let s='';req.on('data',c=>{s+=c;if(s.length>200000)req.destroy()});req.on('end',()=>{try{r(JSON.parse(s))}catch(e){r({})}})})}
+let firebaseAccessToken='',firebaseAccessExpires=0;
+function firebaseServiceAccount(){
+  const raw=process.env.FIREBASE_SERVICE_ACCOUNT;
+  if(!raw)return null;
+  try{const a=JSON.parse(raw);return a&&a.client_email&&a.private_key&&a.project_id?a:null}catch(e){console.log('Firebase service account JSON is invalid');return null}
+}
+function b64url(value){return Buffer.from(value).toString('base64url')}
+async function getFirebaseAccessToken(account){
+  if(firebaseAccessToken&&Date.now()<firebaseAccessExpires-60000)return firebaseAccessToken;
+  const now=Math.floor(Date.now()/1000);
+  const unsigned=b64url(JSON.stringify({alg:'RS256',typ:'JWT'}))+'.'+b64url(JSON.stringify({iss:account.client_email,scope:'https://www.googleapis.com/auth/firebase.messaging',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600}));
+  const signature=crypto.sign('RSA-SHA256',Buffer.from(unsigned),account.private_key).toString('base64url');
+  const assertion=unsigned+'.'+signature;
+  const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.access_token)throw new Error('Firebase OAuth failed ('+response.status+')');
+  firebaseAccessToken=data.access_token;firebaseAccessExpires=Date.now()+(Number(data.expires_in)||3600)*1000;
+  return firebaseAccessToken;
+}
+async function sendFirebasePush(to,m){
+  const tokens=Array.isArray(db.fcmTokens&&db.fcmTokens[to])?db.fcmTokens[to]:[];
+  if(!tokens.length)return;
+  const account=firebaseServiceAccount();
+  if(!account){console.log('FCM delivery skipped: FIREBASE_SERVICE_ACCOUNT is not configured');return}
+  let access;
+  try{access=await getFirebaseAccessToken(account)}catch(e){console.log('FCM authentication failed:',e.message);return}
+  const bodyText=m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':String(m.text||'').slice(0,200);
+  const endpoint='https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(account.project_id)+'/messages:send';
+  const keep=[];
+  for(const token of tokens){
+    try{
+      const response=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({message:{token,notification:{title:m.name||('+'+m.from),body:bodyText},android:{priority:'high',notification:{channel_id:'snichat_messages',sound:'default'}}}})});
+      const data=await response.json().catch(()=>({}));
+      if(response.ok){keep.push(token);continue}
+      const errorCode=data&&data.error&&data.error.details&&data.error.details.find(x=>x.errorCode)?.errorCode;
+      if(errorCode!=='UNREGISTERED'&&response.status!==404)keep.push(token);
+      console.log('FCM send failed:',response.status,errorCode||'provider error');
+    }catch(e){keep.push(token);console.log('FCM send error:',e.message)}
+  }
+  if(keep.length!==tokens.length){db.fcmTokens[to]=keep;save()}
+}
 async function pushTo(to,m){
-  const sub=db.subs[to];if(!sub)return;
-  try{await webpush.sendNotification(sub,JSON.stringify({title:m.name||('+'+m.from),body:m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':String(m.text).slice(0,200),tag:'mm'+m.from}),{TTL:2419200,urgency:'high'})}
-  catch(e){if(e.statusCode===404||e.statusCode===410){delete db.subs[to];save()}}
+  const sub=db.subs[to];
+  if(sub){
+    try{await webpush.sendNotification(sub,JSON.stringify({title:m.name||('+'+m.from),body:m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':String(m.text).slice(0,200),tag:'mm'+m.from}),{TTL:2419200,urgency:'high'})}
+    catch(e){if(e.statusCode===404||e.statusCode===410){delete db.subs[to];save()}}
+  }
+  await sendFirebasePush(to,m);
 }
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
