@@ -414,7 +414,7 @@ function sendMsg(p,text){
   list_(p).push(m);save();refresh(p);trySend(p);
 }
 async function loadBlocked(){
-  try{const r=await api('/contacts/blocked',{});if(r.ok){const d=await r.json();st.blocked=Object.fromEntries((d.phones||[]).map(p=>[p,true]));save()}}catch(_){}
+  try{const r=await api('/contacts/blocked',{});if(r.ok){const d=await r.json();st.blocked=Object.fromEntries((d.phones||[]).map(p=>[p,true]));save();if(view.t==='chat')openChat(view.p)}}catch(_){}
 }
 async function toggleBlock(p,blocked,ov){
   const r=await api('/contacts/block',{phone:p,blocked});
@@ -437,7 +437,7 @@ function chatActions(p){
     del.disabled=true;
     try{
       const r=await api('/chat/delete',{phone:p});if(!r.ok)throw new Error('Не удалось удалить чат');
-      delete st.msgs[p];delete st.read[p];save();ov.remove();home();
+      delete st.msgs[p];delete st.read[p];delete st.contacts[p];save();ov.remove();home();
     }catch(e){err.textContent=e.message;del.disabled=false}
   };
   app.append(ov);
