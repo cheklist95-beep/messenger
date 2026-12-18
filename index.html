@@ -286,7 +286,7 @@ function ingest(p,id,text,ts,name,photoId){
   l.push({id:String(id),from:p,text:String(text||'').slice(0,4000),photoId:photoId||null,ts:+ts||Date.now(),st:'in'});
   l.sort((a,b)=>a.ts-b.ts);
   if(!st.contacts[p])st.contacts[p]=String(name||('+'+p)).slice(0,30);
-  save();notify(p,text);
+  save();notify(p,photoId?'📷 Фото':text);
 }
 const b64=s=>{const p='='.repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
 async function enablePush(ask){
