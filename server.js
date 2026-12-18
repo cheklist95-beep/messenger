@@ -73,7 +73,7 @@ function icon(n){
   const ih=Buffer.alloc(13);ih.writeUInt32BE(n,0);ih.writeUInt32BE(n,4);ih[8]=8;ih[9]=6;
   return iconCache[n]=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
 }
-const live={};
+const live={},livePresence={};
 const auth=(me,tok)=>{me=String(me||'');if(!validPhone(me)||typeof tok!=='string'||tok.length<32)return false;const u=db.users[me];if(typeof u==='string')return u===tok;return !!(u&&((u.tokenHash&&u.tokenHash===hashToken(tok))||(Array.isArray(u.tokenHashes)&&u.tokenHashes.includes(hashToken(tok)))));};
 const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml'};
 function body(req){return new Promise(r=>{let s='';req.on('data',c=>{s+=c;if(s.length>200000)req.destroy()});req.on('end',()=>{try{r(JSON.parse(s))}catch(e){r({})}})})}
@@ -199,11 +199,14 @@ const server=http.createServer(async(req,res)=>{
       save();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phone:b.me,name,avatar}));return;
     }
     if(u.pathname==='/presence'){
-      db.presence[b.me]=Date.now();save();res.end('ok');return;
+      const now=Date.now();livePresence[b.me]=now;
+      const saved=Number(db.presence[b.me])||0;
+      if(now-saved>=5*60*1000){db.presence[b.me]=now;save()}
+      res.end('ok');return;
     }
     if(u.pathname==='/presence/list'){
       const phones=Array.isArray(b.phones)?b.phones.slice(0,100).map(String).filter(x=>validPhone(x)&&x!==b.me):[];
-      const now=Date.now(),out={};for(const phone of phones){const ts=Number(db.presence[phone])||0;out[phone]={lastSeen:ts,online:!!ts&&now-ts<90000};}
+      const now=Date.now(),out={};for(const phone of phones){const liveTs=Number(livePresence[phone])||0,ts=Math.max(Number(db.presence[phone])||0,liveTs);out[phone]={lastSeen:ts,online:!!liveTs&&now-liveTs<90000};}
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(out));return;
     }
     if(u.pathname==='/chat/delete'){
