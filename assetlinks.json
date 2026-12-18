@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.messenger_ovzp.twa",
+        "sha256_cert_fingerprints": ["CE:87:15:7F:34:50:48:5C:54:32:B4:58:8D:E7:25:1C:AD:3F:65:F5:52:22:86:E4:A5:4E:0A:1A:DB:94:9E:D3"]
+      }
+    }]
