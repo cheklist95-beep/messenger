@@ -549,6 +549,7 @@ function photoRetentionSheet(p,file){
   const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
   const statusLine=el('div','note','Выберите, как долго хранить фотографию в этом чате.');
   const title=el('h3','','Отправить фотографию');
+  const quotaLine=el('div','note','Лимиты отдельно для каждого чата: до 5 постоянных фото, до 5 фото на 7 дней. Фото на 24 часа — без ограничений.');
   const choices=el('div','seg');
   const close=el('button','btn sec','Отмена');
   const send=async retention=>{
@@ -569,7 +570,7 @@ function photoRetentionSheet(p,file){
   [['24 часа','day'],['7 дней','week'],['Постоянно','permanent']].forEach(([label,value])=>{
     const b=el('button','btn sec',label);b.onclick=()=>send(value);choices.append(b);
   });
-  close.onclick=()=>ov.remove();sh.append(title,statusLine,choices,close);
+  close.onclick=()=>ov.remove();sh.append(title,quotaLine,statusLine,choices,close);
   ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
 }
 function openChat(p){
