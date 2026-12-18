@@ -605,13 +605,21 @@ function home(){
 }
 function fillHome(){
   const l=document.getElementById('list');if(!l)return;l.textContent='';
-  const all=peers(),q=chatSearch.trim().toLocaleLowerCase(),matches=new Map();
-  const ps=all.filter(p=>{
-    const ms=list_(p);
-    if(!q)return true;
-    if((nameOf(p)+' '+p).toLocaleLowerCase().includes(q)){matches.set(p,null);return true}
-    for(let i=ms.length-1;i>=0;i--){const m=ms[i];if(String(m.text||'').toLocaleLowerCase().includes(q)){matches.set(p,m);return true}}
-    return false;
+  const q=chatSearch.trim().toLocaleLowerCase();
+  const all=[...new Set([...Object.keys(st.contacts),...Object.keys(st.msgs)])].map(p=>({p,ms:list_(p)}));
+  all.forEach(item=>{const ms=item.ms;item.last=ms.length?ms[ms.length-1]:null;item.lastTs=item.last?.ts||0});
+  all.sort((a,b)=>b.lastTs-a.lastTs);
+  const ps=[];
+  all.forEach(item=>{
+    const {p,ms,last}=item;let unreadCount=0,matched=null;
+    const nameMatch=q&&(nameOf(p)+' '+p).toLocaleLowerCase().includes(q);
+    for(let i=ms.length-1;i>=0;i--){
+      const m=ms[i];
+      if(m.st==='in'&&m.ts>(st.read[p]||0))unreadCount++;
+      if(q&&!nameMatch&&!matched&&String(m.text||'').toLocaleLowerCase().includes(q))matched=m;
+    }
+    item.unreadCount=unreadCount;
+    if(!q||nameMatch||matched)ps.push({...item,shown:nameMatch?null:matched});
   });
   if(!ps.length){
     const e=el('div','empty');
@@ -620,13 +628,13 @@ function fillHome(){
     l.append(e);return;
   }
   const frag=document.createDocumentFragment();
-  ps.forEach(p=>{
-    const r=el('div','c');r.append(avatar(p));
-    const ms=list_(p),last=ms[ms.length-1],shown=matches.get(p)||last,ci=el('div','ci');
-    const r1=el('div','r1');r1.append(el('b','',nameOf(p)),el('span','tm',last?fmt(last.ts):''));
-    const preview=shown?(shown.from===me?'Вы: ':'')+(shown.photoId?'📷 Фото':shown.audioId?'🎤 Голосовое сообщение':shown.text):'Нет сообщений';
+  ps.forEach(item=>{
+    const {p,last,shown,unreadCount}=item,r=el('div','c');r.append(avatar(p));
+    const display=shown||last,ci=el('div','ci'),r1=el('div','r1');
+    r1.append(el('b','',nameOf(p)),el('span','tm',last?fmt(last.ts):''));
+    const preview=display?(display.from===me?'Вы: ':'')+(display.photoId?'📷 Фото':display.audioId?'🎤 Голосовое сообщение':display.text):'Нет сообщений';
     const r2=el('div','r2');r2.append(el('span','lm',preview));
-    const u=unread(p);if(u)r2.append(el('span','bd',String(u)));
+    if(unreadCount)r2.append(el('span','bd',String(unreadCount)));
     ci.append(r1,r2);r.append(ci);r.onclick=()=>openChat(p);frag.append(r);
   });
   l.append(frag);
