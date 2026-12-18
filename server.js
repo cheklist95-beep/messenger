@@ -240,7 +240,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='GET'&&u.pathname==='/.well-known/assetlinks.json'){fs.readFile(path.join(__dirname,'assetlinks.json'),(e,d)=>{if(e){res.writeHead(404).end('not found');return}res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-cache'});res.end(d)});return}
   const nm=u.pathname==='/'?'index.html':path.basename(u.pathname);
-  if(!['index.html','sw.js','manifest.json'].includes(nm)){res.writeHead(404).end('not found');return}
+  if(!['index.html','sw.js','manifest.json','backup.html'].includes(nm)){res.writeHead(404).end('not found');return}
   const f=path.join(__dirname,nm);
   fs.readFile(f,(e,d)=>{if(e){res.writeHead(404).end('not found');return}res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(d)});
 });
