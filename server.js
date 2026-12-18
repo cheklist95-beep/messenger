@@ -15,7 +15,7 @@ async function boot(){
   if((process.env.RENDER==='true'||process.env.RENDER_SERVICE_ID)&&!UP)throw new Error('На Render требуется постоянная база Upstash: задайте UPSTASH_URL и UPSTASH_TOKEN');
   if(UP){const v=await up(['GET','mmdb']);if(v)db=JSON.parse(v)}
   else{try{db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}}
-  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};
+  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
   if(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)db.vapid={publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE};
   if(!db.vapid)db.vapid=webpush.generateVAPIDKeys();
@@ -123,12 +123,28 @@ const server=http.createServer(async(req,res)=>{
       const now=Date.now(),out={};for(const phone of phones){const ts=Number(db.presence[phone])||0;out[phone]={lastSeen:ts,online:!!ts&&now-ts<90000};}
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(out));return;
     }
+    if(u.pathname==='/chat/delete'){
+      const peer=String(b.phone||'');
+      if(!validPhone(peer)||peer===String(b.me)){res.writeHead(400).end();return}
+      db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>String(m.from)!==peer);
+      save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true}));return;
+    }
+    if(u.pathname==='/contacts/block'){
+      const peer=String(b.phone||'');
+      if(!validPhone(peer)||peer===String(b.me)){res.writeHead(400).end();return}
+      db.blocks=db.blocks||{};db.blocks[b.me]=db.blocks[b.me]||{};
+      if(b.blocked)db.blocks[b.me][peer]=Date.now();else delete db.blocks[b.me][peer];
+      save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,blocked:!!b.blocked}));return;
+    }
     if(u.pathname==='/send'){
-      const to=String(b.to||'');if(!/^\d{7,15}$/.test(to)||typeof b.text!=='string'||!b.id){res.writeHead(400).end();return}
+      const to=String(b.to||''),from=String(b.me||'');
+      if(!validPhone(to)||typeof b.text!=='string'||!b.id){res.writeHead(400).end();return}
+      db.blocks=db.blocks||{};
+      if((db.blocks[from]&&db.blocks[from][to])||(db.blocks[to]&&db.blocks[to][from])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить сообщение этому контакту'}));return}
       const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:b.text.slice(0,4000),ts:+b.ts||Date.now()};
       const box=db.inbox[to]=db.inbox[to]||[];
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
-        (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
+        (live[to]||[]).forEach(r=>r.write('event: m\\ndata: '+JSON.stringify(m)+'\\n\\n'));pushTo(to,m)}
       res.end('ok');return}
     if(u.pathname==='/ack'){const ids=new Set(b.ids||[]);db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!ids.has(m.id));save();res.end('ok');return}
     if(u.pathname==='/sub'){if(b.sub&&b.sub.endpoint){db.subs[b.me]=b.sub;save()}res.end('ok');return}
