@@ -129,11 +129,15 @@ const server=http.createServer(async(req,res)=>{
       db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>String(m.from)!==peer);
       save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true}));return;
     }
+    if(u.pathname==='/contacts/blocked'){
+      db.blocks=db.blocks||{};
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phones:Object.keys(db.blocks[b.me]||{})}));return;
+    }
     if(u.pathname==='/contacts/block'){
       const peer=String(b.phone||'');
       if(!validPhone(peer)||peer===String(b.me)){res.writeHead(400).end();return}
       db.blocks=db.blocks||{};db.blocks[b.me]=db.blocks[b.me]||{};
-      if(b.blocked)db.blocks[b.me][peer]=Date.now();else delete db.blocks[b.me][peer];
+      if(b.blocked){db.blocks[b.me][peer]=Date.now();db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>String(m.from)!==peer)}else delete db.blocks[b.me][peer];
       save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,blocked:!!b.blocked}));return;
     }
     if(u.pathname==='/send'){
