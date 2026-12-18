@@ -79,7 +79,7 @@ const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript','.json':'a
 function body(req){return new Promise(r=>{let s='';req.on('data',c=>{s+=c;if(s.length>200000)req.destroy()});req.on('end',()=>{try{r(JSON.parse(s))}catch(e){r({})}})})}
 async function pushTo(to,m){
   const sub=db.subs[to];if(!sub)return;
-  try{await webpush.sendNotification(sub,JSON.stringify({title:m.name||('+'+m.from),body:String(m.text).slice(0,200),tag:'mm'+m.from}),{TTL:2419200,urgency:'high'})}
+  try{await webpush.sendNotification(sub,JSON.stringify({title:m.name||('+'+m.from),body:m.photoId?'📷 Фото':String(m.text).slice(0,200),tag:'mm'+m.from}),{TTL:2419200,urgency:'high'})}
   catch(e){if(e.statusCode===404||e.statusCode===410){delete db.subs[to];save()}}
 }
 const server=http.createServer(async(req,res)=>{
