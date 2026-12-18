@@ -110,7 +110,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(u.pathname==='/contacts/find'){
       if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
-      const phone=String(b.phone||'').replace(/\\D/g,'');
+      const phone=String(b.phone||'').replace(/\D/g,'');
       if(!validPhone(phone)||phone===String(b.me)){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Введите полный номер с кодом страны'}));return}
       if(!limited('contact-find|'+String(b.me),20,15*60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много поисков. Попробуйте через 15 минут.'}));return}
       const user=db.users[phone],profile=db.profiles[phone]||{};
