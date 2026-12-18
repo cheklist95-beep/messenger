@@ -2,7 +2,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),webpush=require
 const DB=process.env.DATA||'data.json',UP=process.env.UPSTASH_URL,UT=process.env.UPSTASH_TOKEN;
 // PHOTO_STORAGE_V1: private Supabase Storage; the secret key stays on this server.
 const SB=String(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY,PHOTO_BUCKET='chat-photos';
-let db={users:{},subs:{},inbox:{},presence:{},photos:{}},timer=null,dirty=false,flushing=null;
+let db={users:{},subs:{},inbox:{},presence:{},photos:{}},timer=null,dirty=false,flushing=null,vapidKeys=null;
 const rate=new Map();
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
 const passwordHash=(p,s)=>new Promise((resolve,reject)=>crypto.scrypt(p,s,64,(e,k)=>e?reject(e):resolve(k.toString('hex'))));
@@ -50,9 +50,9 @@ async function boot(){
   else{try{db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}}
   db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
-  if(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)db.vapid={publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE};
-  if(!db.vapid||typeof db.vapid.publicKey!=='string'||!db.vapid.publicKey||typeof db.vapid.privateKey!=='string'||!db.vapid.privateKey)db.vapid=webpush.generateVAPIDKeys();
-  webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',db.vapid.publicKey,db.vapid.privateKey);
+  vapidKeys=(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)?{publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE}:((db.vapid&&db.vapid.publicKey&&db.vapid.privateKey)?{publicKey:db.vapid.publicKey,privateKey:db.vapid.privateKey}:webpush.generateVAPIDKeys());
+  db.vapid={publicKey:vapidKeys.publicKey};
+  webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',vapidKeys.publicKey,vapidKeys.privateKey);
   await flush();if(SB&&SBK){await cleanupPhotos().catch(e=>console.log('photo cleanup at boot:',e.message));setInterval(()=>cleanupPhotos().catch(e=>console.log('photo cleanup:',e.message)),30*60*1000)}server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
 }
 
@@ -87,7 +87,7 @@ const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://x');
   const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
   if(req.method==='GET'&&im){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public,max-age=86400'});res.end(icon(+im[1]));return}
-  if(req.method==='GET'&&u.pathname==='/vapid'){res.end(db.vapid.publicKey);return}
+  if(req.method==='GET'&&u.pathname==='/vapid'){res.end(vapidKeys.publicKey);return}
   if(req.method==='GET'&&u.pathname==='/stream'){
     const me=u.searchParams.get('me');if(!auth(me,u.searchParams.get('tok'))){res.writeHead(403).end();return}
     res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Accel-Buffering':'no'});
