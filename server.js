@@ -1,7 +1,7 @@
 const http=require('http'),fs=require('fs'),path=require('path'),webpush=require('web-push'),crypto=require('crypto');
 const DB=process.env.DATA||'data.json',UP=process.env.UPSTASH_URL,UT=process.env.UPSTASH_TOKEN;
 // PHOTO_STORAGE_V1: private Supabase Storage; the secret key stays on this server.
-const SB=String(process.env.SUPABASE_URL||'').replace(/\\/$/,''),SBK=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY,PHOTO_BUCKET='chat-photos';
+const SB=String(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY,PHOTO_BUCKET='chat-photos';
 let db={users:{},subs:{},inbox:{},presence:{},photos:{}},timer=null,dirty=false,flushing=null;
 const rate=new Map();
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -138,7 +138,7 @@ const server=http.createServer(async(req,res)=>{
       const mime=String(b.mime||''),size=Number(b.size)||0;
       if(!validPhone(to)||to===String(b.me)||!Object.prototype.hasOwnProperty.call(db.users,to)){res.writeHead(400).end(JSON.stringify({error:'Контакт не найден'}));return}
       if((db.blocks[b.me]&&db.blocks[b.me][to])||(db.blocks[to]&&db.blocks[to][b.me])){res.writeHead(403).end(JSON.stringify({error:'Нельзя отправить фотографию этому контакту'}));return}
-      if(!/^image\\/(jpeg|png|webp|gif)$/.test(mime)||size<1||size>8*1024*1024){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Можно отправить изображение JPG, PNG, WEBP или GIF размером до 8 МБ'}));return}
+      if(!/^image\/(jpeg|png|webp|gif)$/.test(mime)||size<1||size>8*1024*1024){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Можно отправить изображение JPG, PNG, WEBP или GIF размером до 8 МБ'}));return}
       await cleanupPhotos();
       const ck=chatKey(b.me,to),now=Date.now(),active=Object.values(db.photos).filter(p=>p&&p.chat===ck&&(!p.expiresAt||p.expiresAt>now));
       if(retention==='permanent'&&active.filter(p=>p.retention==='permanent').length>=5){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'В этом чате уже есть 5 постоянных фотографий'}));return}
@@ -148,7 +148,7 @@ const server=http.createServer(async(req,res)=>{
         const signed=await sb('/object/upload/sign/'+PHOTO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'}});
         let uploadUrl=String(signed.url||'');
         if(!uploadUrl)throw new Error('Supabase не вернул адрес загрузки');
-        if(!/^https?:\\/\\//i.test(uploadUrl))uploadUrl=SB+'/storage/v1'+(uploadUrl.startsWith('/')?uploadUrl:'/'+uploadUrl);
+        if(!/^https?:\/\//i.test(uploadUrl))uploadUrl=SB+'/storage/v1'+(uploadUrl.startsWith('/')?uploadUrl:'/'+uploadUrl);
         if(signed.token&&!uploadUrl.includes('token=')){uploadUrl+=(uploadUrl.includes('?')?'&':'?')+'token='+encodeURIComponent(signed.token)}
         db.photos[id]={id,path,chat:ck,from:String(b.me),to,retention,mime,size,createdAt:now,expiresAt:retention==='permanent'?null:now+(retention==='week'?7:1)*86400000,uploaded:false};
         save();
@@ -167,7 +167,7 @@ const server=http.createServer(async(req,res)=>{
       try{
         const signed=await sb('/object/sign/'+PHOTO_BUCKET+'/'+p.path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})});
         const u2=String(signed.signedURL||signed.signedUrl||'');
-        const url=/^https?:\\/\\//i.test(u2)?u2:SB+'/storage/v1'+(u2.startsWith('/')?u2:'/'+u2);
+        const url=/^https?:\/\//i.test(u2)?u2:SB+'/storage/v1'+(u2.startsWith('/')?u2:'/'+u2);
         res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({url}));return;
       }catch(e){res.writeHead(502).end();console.log('photo url:',e.message);return}
     }
