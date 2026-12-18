@@ -419,6 +419,7 @@ function profileSheet(p){
   pic.style.width='88px';pic.style.height='88px';pic.style.fontSize='30px';pic.style.alignSelf='center';
   const phone=el('div','note','Номер телефона: +'+p);phone.style.fontSize='15px';phone.style.color='var(--fg)';
   const name=el('input');name.value=own?myName:(profileState[p]?.name||nameOf(p));name.placeholder='Имя';name.maxLength=30;
+  const about=el('textarea');about.placeholder='О себе (до 160 символов)';about.maxLength=160;about.rows=3;about.value=profileState[p]?.about||'';about.style.cssText='width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--fg);font:inherit;resize:vertical';
   const statusLine=el('div','note','Загружаем профиль...');
   const choose=el('button','btn sec','Выбрать фотографию');
   const file=el('input');file.type='file';file.accept='image/*';file.style.display='none';
@@ -430,7 +431,7 @@ function profileSheet(p){
   };
   paint();sh.append(title,pic);
   if(own){
-    sh.append(choose,file,name,phone,statusLine);
+    sh.append(choose,file,name,about,phone,statusLine);
     const saveBtn=el('button','btn','Сохранить профиль');sh.append(saveBtn);
     choose.onclick=()=>file.click();
     file.onchange=()=>{
@@ -452,19 +453,19 @@ function profileSheet(p){
       if(avatarData.length>120000){statusLine.textContent='Фото слишком большое';return}
       saveBtn.disabled=true;statusLine.textContent='Сохраняем...';
       try{
-        const r=await api('/profile/update',{name:nm,avatar:avatarData});
+        const r=await api('/profile/update',{name:nm,avatar:avatarData,about:about.value.trim().slice(0,160)});
         if(!r.ok)throw new Error('save failed');
         const d=await r.json();profileState[me]=d;myName=d.name||nm;ls('nm',myName);
         statusLine.textContent='Профиль сохранён';home();
       }catch(e){statusLine.textContent='Ошибка сохранения. Попробуйте ещё раз.';saveBtn.disabled=false}
     };
   }else{
-    const label=el('b','',profileState[p]?.name||nameOf(p));sh.append(label,phone,statusLine);
+    const label=el('b','',profileState[p]?.name||nameOf(p));const bio=el('div','note',profileState[p]?.about||'');bio.style.whiteSpace='pre-wrap';sh.append(label,bio,phone,statusLine);
   }
   sh.append(close);close.onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
   loadProfile(p).then(d=>{
     profileState[p]=d;
-    if(own){name.value=d.name||myName;myName=d.name||myName;ls('nm',myName)}
+    if(own){name.value=d.name||myName;about.value=d.about||'';myName=d.name||myName;ls('nm',myName)}else{const bio=sh.querySelector('.note');if(bio)bio.textContent=d.about||''}
     paint();
     if(!own){const b=sh.querySelector('b');if(b)b.textContent=d.name||nameOf(p)}
     statusLine.textContent='Профиль загружен';
@@ -581,26 +582,31 @@ function home(){
 }
 function fillHome(){
   const l=document.getElementById('list');if(!l)return;l.textContent='';
-  const all=peers(),q=chatSearch.trim().toLocaleLowerCase();
+  const all=peers(),q=chatSearch.trim().toLocaleLowerCase(),matches=new Map();
   const ps=all.filter(p=>{
+    const ms=list_(p);
     if(!q)return true;
-    const ms=list_(p),last=ms[ms.length-1];
-    return (nameOf(p)+' '+p+' '+(last?.text||'')).toLocaleLowerCase().includes(q);
+    if((nameOf(p)+' '+p).toLocaleLowerCase().includes(q)){matches.set(p,null);return true}
+    for(let i=ms.length-1;i>=0;i--){const m=ms[i];if(String(m.text||'').toLocaleLowerCase().includes(q)){matches.set(p,m);return true}}
+    return false;
   });
   if(!ps.length){
     const e=el('div','empty');
-    if(all.length)e.append(el('div','e','🔎'),el('div','','Ничего не найдено'),el('div','','Попробуйте другое имя или номер.'));
+    if(all.length)e.append(el('div','e','🔎'),el('div','','Ничего не найдено'),el('div','','Попробуйте другое имя, номер или фразу из переписки.'));
     else e.append(el('div','e','👋'),el('div','','Контактов пока нет.'),el('div','','Нажмите «＋» и добавьте номер друга.'));
     l.append(e);return;
   }
+  const frag=document.createDocumentFragment();
   ps.forEach(p=>{
     const r=el('div','c');r.append(avatar(p));
-    const ms=list_(p),last=ms[ms.length-1],ci=el('div','ci');
+    const ms=list_(p),last=ms[ms.length-1],shown=matches.get(p)||last,ci=el('div','ci');
     const r1=el('div','r1');r1.append(el('b','',nameOf(p)),el('span','tm',last?fmt(last.ts):''));
-    const r2=el('div','r2');r2.append(el('span','lm',last?((last.from===me?'Вы: ':'')+(last.photoId?'📷 Фото':last.audioId?'🎤 Голосовое сообщение':last.text)):'Нет сообщений'));
+    const preview=shown?(shown.from===me?'Вы: ':'')+(shown.photoId?'📷 Фото':shown.audioId?'🎤 Голосовое сообщение':shown.text):'Нет сообщений';
+    const r2=el('div','r2');r2.append(el('span','lm',preview));
     const u=unread(p);if(u)r2.append(el('span','bd',String(u)));
-    ci.append(r1,r2);r.append(ci);r.onclick=()=>openChat(p);l.append(r);
+    ci.append(r1,r2);r.append(ci);r.onclick=()=>openChat(p);frag.append(r);
   });
+  l.append(frag);
 }
 function addSheet(){
   const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
@@ -733,25 +739,25 @@ function openChat(p){
 }
 function fillChat(){
   const box=document.getElementById('msgs');if(!box)return;const p=view.p;
-  box.textContent='';let lastDay='';
-  list_(p).forEach(m=>{
+  box.textContent='';let lastDay='';const frag=document.createDocumentFragment(),messages=list_(p);
+  messages.forEach(m=>{
     const d=new Date(m.ts),dk=d.toDateString();
-    if(dk!==lastDay){lastDay=dk;const today=dk===new Date().toDateString();box.append(el('div','day',today?'Сегодня':d.toLocaleDateString([],{day:'numeric',month:'long'})))}
+    if(dk!==lastDay){lastDay=dk;const today=dk===new Date().toDateString();frag.append(el('div','day',today?'Сегодня':d.toLocaleDateString([],{day:'numeric',month:'long'})))}
     const x=el('div','m'+(m.from===me?' me':''));
     if(m.audioId){
       const player=el('audio','voice');player.controls=true;player.preload='none';player.src='';
-      api('/audio/url',{id:m.audioId}).then(async r=>{if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url}).catch(()=>{player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')});
+      let audioLoading=false;player.addEventListener('play',async()=>{if(player.src||audioLoading)return;audioLoading=true;try{const r=await api('/audio/url',{id:m.audioId});if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url;await player.play()}catch(_){player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')}finally{audioLoading=false}},{once:true});
       x.append(player);
     }else if(m.photoId){
-      const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.src='';
+      const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.src='';
       if(photoUrlCache[m.photoId])im.src=photoUrlCache[m.photoId];
       else api('/photos/url',{id:m.photoId}).then(async r=>{if(!r.ok)throw new Error('photo unavailable');const d=await r.json();photoUrlCache[m.photoId]=d.url;im.src=d.url}).catch(()=>{im.alt='Фотография недоступна'});
       x.append(im);
     }else x.append(document.createTextNode(m.text||''));
-    x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='sent'?'  ✓':'  ⏳'):'')));box.append(x);
+    x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='sent'?'  ✓':'  ⏳'):'')));frag.append(x);
   });
-  if(list_(p).some(m=>m.st==='pending'))box.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
-  markRead(p);box.scrollTop=box.scrollHeight;
+  if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
+  box.append(frag);markRead(p);box.scrollTop=box.scrollHeight;
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!es||es.readyState===2)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
