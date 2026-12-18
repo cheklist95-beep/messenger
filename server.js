@@ -13,6 +13,24 @@ async function boot(){
   webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',db.vapid.publicKey,db.vapid.privateKey);
   await flush();server.listen(process.env.PORT||3000,()=>console.log('listening'));
 }
+
+const zlib=require('zlib');
+const CRC=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc=b=>{let c=0xffffffff;for(const x of b)c=CRC[(c^x)&255]^(c>>>8);return(c^0xffffffff)>>>0};
+function chunk(t,d){const l=Buffer.alloc(4);l.writeUInt32BE(d.length);const td=Buffer.concat([Buffer.from(t),d]);const c=Buffer.alloc(4);c.writeUInt32BE(crc(td));return Buffer.concat([l,td,c])}
+const iconCache={};
+function icon(n){
+  if(iconCache[n])return iconCache[n];
+  const raw=Buffer.alloc((n*4+1)*n);
+  const tri=(x,y,a,b,c)=>{const s=(p,q,r)=>(p[0]-r[0])*(q[1]-r[1])-(q[0]-r[0])*(p[1]-r[1]);const p=[x,y];const d1=s(p,a,b),d2=s(p,b,c),d3=s(p,c,a);return !((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0))};
+  for(let y=0;y<n;y++){raw[y*(n*4+1)]=0;for(let x=0;x<n;x++){
+    const u=x/n,v=y/n,g=(u+v)/2;let r=79+(123-79)*g,gg=140+(92-140)*g,b=255;
+    const e=((u-.5)/.27)**2+((v-.45)/.2)**2<=1,t=tri(u,v,[.36,.58],[.33,.75],[.52,.64]);
+    if(e||t){r=gg=b=255;if([.4,.5,.6].some(cx=>(u-cx)**2+(v-.45)**2<=.032**2)){r=79;gg=140;b=255}}
+    const o=y*(n*4+1)+1+x*4;raw[o]=r;raw[o+1]=gg;raw[o+2]=b;raw[o+3]=255}}
+  const ih=Buffer.alloc(13);ih.writeUInt32BE(n,0);ih.writeUInt32BE(n,4);ih[8]=8;ih[9]=6;
+  return iconCache[n]=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
+}
 const live={};
 const auth=(me,tok)=>{me=String(me||'');if(!/^\d{7,15}$/.test(me)||typeof tok!=='string'||tok.length<16)return false;
   if(!db.users[me]){db.users[me]=tok;save();return true}return db.users[me]===tok};
@@ -25,6 +43,8 @@ async function pushTo(to,m){
 }
 const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://x');
+  const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
+  if(req.method==='GET'&&im){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public,max-age=86400'});res.end(icon(+im[1]));return}
   if(req.method==='GET'&&u.pathname==='/vapid'){res.end(db.vapid.publicKey);return}
   if(req.method==='GET'&&u.pathname==='/stream'){
     const me=u.searchParams.get('me');if(!auth(me,u.searchParams.get('tok'))){res.writeHead(403).end();return}
