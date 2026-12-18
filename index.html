@@ -143,7 +143,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 </script>
 <script>
 const app=document.getElementById('app');
-let me='',myName='',peer=null,st={contacts:{},msgs:{},read:{}},conns={},connecting={},view={t:'home'},status='подключение...';
+let me='',myName='',peer=null,st={contacts:{},msgs:{},read:{},blocked:{}},conns={},connecting={},view={t:'home'},status='подключение...';
 const digits=s=>String(s||'').replace(/\D/g,'');
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}}
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
@@ -244,8 +244,8 @@ function login(msg){
 function enter(x,nm){
   authExpired=false;me=x;myName=nm;profileState[me]=profileState[me]||{};
   try{st=JSON.parse(ls('mm_'+me)||'')}catch(_){st={contacts:{},msgs:{},read:{}}}
-  st.contacts=st.contacts||{};st.msgs=st.msgs||{};st.read=st.read||{};
-  view={t:'home'};startPeer();startRelay();api('/presence',{}).catch(()=>{});home();loadProfile(me).then(d=>{profileState[me]=d;if(d.name){myName=d.name;ls('nm',myName)}const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(me,true))}).catch(()=>{});flushAll();try{enablePush(false)}catch(_){}try{navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js')}catch(_){}
+  st.contacts=st.contacts||{};st.blocked=st.blocked||{};st.msgs=st.msgs||{};st.read=st.read||{};
+  view={t:'home'};startPeer();loadBlocked();startRelay();api('/presence',{}).catch(()=>{});home();loadProfile(me).then(d=>{profileState[me]=d;if(d.name){myName=d.name;ls('nm',myName)}const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(me,true))}).catch(()=>{});flushAll();try{enablePush(false)}catch(_){}try{navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js')}catch(_){}
 }
 function startPeer(){
   // Не используем публичный PeerJS Cloud: обмен сообщениями идёт через собственный HTTPS-сервер.
@@ -263,9 +263,12 @@ function expireAuth(){if(authExpired)return;authExpired=true;me='';ls('tok',null
 const api=(p,b)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({me,tok:tok()},b))}).then(r=>{if(r.status===403&&me)expireAuth();return r});
 const inflight={};let es=null,esTimer=null;
 async function relaySend(p,m){
+  if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
   try{const r=await api('/send',{to:p,name:myName,id:m.id,text:m.text,ts:m.ts});
-    if(r.ok&&m.st==='pending'){m.st='sent';save();refresh(p)}}catch(_){}finally{delete inflight[m.id]}
+    if(r.ok&&m.st==='pending'){m.st='sent';save();refresh(p)}
+    else if(r.status===403){m.st='blocked';save();refresh(p)}
+  }catch(_){}finally{delete inflight[m.id]}
 }
 function startRelay(){
   if(es){try{es.close()}catch(_){}es=null}clearTimeout(esTimer);if(!me)return;
@@ -406,8 +409,38 @@ function flushAll(){Object.keys(st.msgs).forEach(trySend)}
 setInterval(()=>{if(me)flushAll()},8000);
 setInterval(()=>{if(me&&!document.hidden){api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p)}},30000);
 function sendMsg(p,text){
+  if(st.blocked&&st.blocked[p])return;
   const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text,ts:Date.now(),st:'pending'};
   list_(p).push(m);save();refresh(p);trySend(p);
+}
+async function loadBlocked(){
+  try{const r=await api('/contacts/blocked',{});if(r.ok){const d=await r.json();st.blocked=Object.fromEntries((d.phones||[]).map(p=>[p,true]));save()}}catch(_){}
+}
+async function toggleBlock(p,blocked,ov){
+  const r=await api('/contacts/block',{phone:p,blocked});
+  if(!r.ok)throw new Error('Не удалось изменить блокировку');
+  st.blocked=st.blocked||{};if(blocked)st.blocked[p]=true;else delete st.blocked[p];
+  save();if(ov)ov.remove();if(view.t==='chat'&&view.p===p)openChat(p);else if(view.t==='home')fillHome();
+}
+function chatActions(p){
+  const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
+  const blocked=!!(st.blocked&&st.blocked[p]);
+  const title=el('h3','','Управление чатом');
+  const block=el('button','btn sec',blocked?'Разблокировать собеседника':'Заблокировать собеседника');
+  const del=el('button','btn sec','Удалить чат');
+  const close=el('button','btn sec','Отмена'),err=el('div','err');
+  sh.append(title,block,del,err,close);
+  ov.onclick=e=>{if(e.target===ov)ov.remove()};close.onclick=()=>ov.remove();
+  block.onclick=async()=>{block.disabled=true;try{await toggleBlock(p,!blocked,ov)}catch(e){err.textContent=e.message;block.disabled=false}};
+  del.onclick=async()=>{
+    if(!confirm('Удалить переписку с '+nameOf(p)+'? Это удалит сообщения только у вас.'))return;
+    del.disabled=true;
+    try{
+      const r=await api('/chat/delete',{phone:p});if(!r.ok)throw new Error('Не удалось удалить чат');
+      delete st.msgs[p];delete st.read[p];save();ov.remove();home();
+    }catch(e){err.textContent=e.message;del.disabled=false}
+  };
+  app.append(ov);
 }
 function setStatus(){
   document.querySelectorAll('.stx').forEach(s=>s.textContent=status);
@@ -511,10 +544,12 @@ function openChat(p){
   view={t:'chat',p};markRead(p);app.textContent='';app.removeAttribute('style');loadPresence(p);loadProfile(p).then(()=>{if(view.t==='chat'&&view.p===p){const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(p))}}).catch(()=>{});
   const hd=header();const back=el('button','ib','←');back.onclick=()=>{markRead(p);home()};
   const t=el('div','t');t.append(el('b','',nameOf(p)));
-  t.append(el('small','pl',presenceLabel(p))); 
-  hd.append(back,avatar(p),t);
+  t.append(el('small','pl',presenceLabel(p)));
+  const more=el('button','ib','⋮');more.title='Действия с чатом';more.onclick=()=>chatActions(p);
+  hd.append(back,avatar(p),t,more);
   const box=el('div');box.id='msgs';applyBg(box);const bar=el('div','bar');
-  const inp=el('input');inp.placeholder='Сообщение';inp.autocomplete='off';const sb=el('button','send','➤');
+  const inp=el('input');inp.placeholder=st.blocked&&st.blocked[p]?'Собеседник заблокирован':'Сообщение';inp.autocomplete='off';const sb=el('button','send','➤');
+  if(st.blocked&&st.blocked[p]){inp.disabled=true;sb.disabled=true;}
   const emo=el('button','emo','😊'),emp=el('div','emp');
   EMOJIS.forEach(x=>{const b=el('button','',x);b.onclick=()=>{inp.value+=x;inp.focus()};emp.append(b)});
   emo.onclick=()=>emp.classList.toggle('on');
