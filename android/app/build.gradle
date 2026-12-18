@@ -15,9 +15,24 @@ android {
         versionName '1.2.0'
     }
 
+    signingConfigs {
+        release {
+            def storeFilePath = System.getenv("SNICHAT_KEYSTORE_FILE")
+            if (storeFilePath) {
+                storeFile file(storeFilePath)
+                storePassword System.getenv("SNICHAT_STORE_PASSWORD")
+                keyAlias System.getenv("SNICHAT_KEY_ALIAS")
+                keyPassword System.getenv("SNICHAT_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
+            if (System.getenv("SNICHAT_KEYSTORE_FILE")) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
