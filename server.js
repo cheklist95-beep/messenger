@@ -1,15 +1,28 @@
 const http=require('http'),fs=require('fs'),path=require('path'),webpush=require('web-push'),crypto=require('crypto');
 const DB=process.env.DATA||'data.json',UP=process.env.UPSTASH_URL,UT=process.env.UPSTASH_TOKEN;
-let db={users:{},subs:{},inbox:{},presence:{}},timer=null;
+let db={users:{},subs:{},inbox:{},presence:{}},timer=null,dirty=false,flushing=null;
 const rate=new Map();
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
 const passwordHash=(p,s)=>new Promise((resolve,reject)=>crypto.scrypt(p,s,64,(e,k)=>e?reject(e):resolve(k.toString('hex'))));
 const validPhone=m=>/^\d{7,15}$/.test(String(m||''));
 function limited(key,max=8,windowMs=15*60*1000){const now=Date.now();if(rate.size>5000){for(const [k,v] of rate)if(!v.length||now-v[v.length-1]>windowMs)rate.delete(k)}const a=(rate.get(key)||[]).filter(t=>now-t<windowMs);if(a.length>=max){rate.set(key,a);return false}a.push(now);rate.set(key,a);return true;}
 async function up(cmd){if(!UP||!UT)throw new Error('UPSTASH_URL и UPSTASH_TOKEN обязательны');const r=await fetch(UP,{method:'POST',headers:{Authorization:'Bearer '+UT,'Content-Type':'application/json'},body:JSON.stringify(cmd)});let data;try{data=await r.json()}catch(e){throw new Error('Upstash вернул некорректный ответ')}if(!r.ok||data.error)throw new Error('Upstash error: '+(data.error||r.status));return data.result}
-async function flush(){if(timer)clearTimeout(timer);timer=null;const v=JSON.stringify(db);try{if(UP)await up(['SET','mmdb',v]);else fs.writeFileSync(DB,v)}catch(e){console.log('save failed',e.message)}}
-const save=()=>{if(!timer)timer=setTimeout(flush,1500)};
-process.on('SIGTERM',async()=>{await flush();process.exit(0)});
+function scheduleFlush(delay=1500){
+  if(timer)return;
+  timer=setTimeout(()=>{timer=null;flush().catch(e=>{console.log('save failed; retry scheduled:',e.message);scheduleFlush(5000)})},delay);
+}
+async function flush(){
+  if(timer){clearTimeout(timer);timer=null}
+  if(flushing){await flushing;if(dirty)return flush();return}
+  dirty=false;
+  const snapshot=JSON.stringify(db);
+  flushing=(async()=>{if(UP)await up(['SET','mmdb',snapshot]);else fs.writeFileSync(DB,snapshot)})();
+  try{await flushing}catch(e){dirty=true;throw e}
+  finally{flushing=null}
+  if(dirty)return flush();
+}
+const save=()=>{dirty=true;scheduleFlush()};
+process.on('SIGTERM',async()=>{try{await flush()}catch(e){console.log('final save failed:',e.message)}process.exit(0)});
 async function boot(){
   if(Boolean(UP)!==Boolean(UT))throw new Error('Нужно задать обе переменные UPSTASH_URL и UPSTASH_TOKEN');
   if((process.env.RENDER==='true'||process.env.RENDER_SERVICE_ID)&&!UP)throw new Error('На Render требуется постоянная база Upstash: задайте UPSTASH_URL и UPSTASH_TOKEN');
