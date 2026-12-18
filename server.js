@@ -53,7 +53,7 @@ async function boot(){
   if((process.env.RENDER==='true'||process.env.RENDER_SERVICE_ID)&&!UP)throw new Error('На Render требуется постоянная база Upstash: задайте UPSTASH_URL и UPSTASH_TOKEN');
   if(UP){const v=await up(['GET','mmdb']);if(v)db=JSON.parse(v)}
   else{try{db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}}
-  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};
+  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};db.fcmTokens=db.fcmTokens||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
   vapidKeys=(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)?{publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE}:((db.vapid&&db.vapid.publicKey&&db.vapid.privateKey)?{publicKey:db.vapid.publicKey,privateKey:db.vapid.privateKey}:webpush.generateVAPIDKeys());
   db.vapid={publicKey:vapidKeys.publicKey};
@@ -147,6 +147,13 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,token,mode:'login',name:user.name||''}));return;
     }
     if(!auth(b.me,b.tok)){res.writeHead(403).end();return}
+    if(u.pathname==='/fcm/register'){
+      const token=String(b.token||'').trim();
+      if(token.length<40||token.length>4096){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Некорректный FCM-токен'}));return}
+      const tokens=Array.isArray(db.fcmTokens[b.me])?db.fcmTokens[b.me]:[];
+      db.fcmTokens[b.me]=[token,...tokens.filter(x=>x!==token)].slice(0,5);save();
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true}));return;
+    }
     if(u.pathname==='/backup/export'){
       res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="messenger-backup-'+new Date().toISOString().slice(0,10)+'.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       res.end(JSON.stringify({createdAt:new Date().toISOString(),database:db}));
