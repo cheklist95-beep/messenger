@@ -1,13 +1,18 @@
-const http=require('http'),fs=require('fs'),path=require('path'),webpush=require('web-push');
+const http=require('http'),fs=require('fs'),path=require('path'),webpush=require('web-push'),crypto=require('crypto');
 const DB=process.env.DATA||'data.json',UP=process.env.UPSTASH_URL,UT=process.env.UPSTASH_TOKEN;
-let db={users:{},subs:{},inbox:{}},timer=null;
+let db={users:{},subs:{},inbox:{},presence:{}},timer=null;
+const rate=new Map();
+const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
+const passwordHash=(p,s)=>new Promise((resolve,reject)=>crypto.scrypt(p,s,64,(e,k)=>e?reject(e):resolve(k.toString('hex'))));
+const validPhone=m=>/^\d{7,15}$/.test(String(m||''));
+function limited(key,max=8,windowMs=15*60*1000){const now=Date.now();if(rate.size>5000){for(const [k,v] of rate)if(!v.length||now-v[v.length-1]>windowMs)rate.delete(k)}const a=(rate.get(key)||[]).filter(t=>now-t<windowMs);if(a.length>=max){rate.set(key,a);return false}a.push(now);rate.set(key,a);return true;}
 async function up(cmd){const r=await fetch(UP,{method:'POST',headers:{Authorization:'Bearer '+UT},body:JSON.stringify(cmd)});return (await r.json()).result}
 async function flush(){if(timer)clearTimeout(timer);timer=null;const v=JSON.stringify(db);try{if(UP)await up(['SET','mmdb',v]);else fs.writeFileSync(DB,v)}catch(e){console.log('save failed',e.message)}}
 const save=()=>{if(!timer)timer=setTimeout(flush,1500)};
 process.on('SIGTERM',async()=>{await flush();process.exit(0)});
 async function boot(){
   try{if(UP){const v=await up(['GET','mmdb']);if(v)db=JSON.parse(v)}else db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){}
-  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};
+  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};
   if(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)db.vapid={publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE};
   if(!db.vapid)db.vapid=webpush.generateVAPIDKeys();
   webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',db.vapid.publicKey,db.vapid.privateKey);
@@ -32,8 +37,7 @@ function icon(n){
   return iconCache[n]=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
 }
 const live={};
-const auth=(me,tok)=>{me=String(me||'');if(!/^\d{7,15}$/.test(me)||typeof tok!=='string'||tok.length<16)return false;
-  if(!db.users[me]){db.users[me]=tok;save();return true}return db.users[me]===tok};
+const auth=(me,tok)=>{me=String(me||'');if(!validPhone(me)||typeof tok!=='string'||tok.length<32)return false;const u=db.users[me];if(typeof u==='string')return u===tok;return !!(u&&((u.tokenHash&&u.tokenHash===hashToken(tok))||(Array.isArray(u.tokenHashes)&&u.tokenHashes.includes(hashToken(tok)))));};
 const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml'};
 function body(req){return new Promise(r=>{let s='';req.on('data',c=>{s+=c;if(s.length>20000)req.destroy()});req.on('end',()=>{try{r(JSON.parse(s))}catch(e){r({})}})})}
 async function pushTo(to,m){
@@ -42,6 +46,7 @@ async function pushTo(to,m){
   catch(e){if(e.statusCode===404||e.statusCode===410){delete db.subs[to];save()}}
 }
 const server=http.createServer(async(req,res)=>{
+  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
   const u=new URL(req.url,'http://x');
   const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
   if(req.method==='GET'&&im){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public,max-age=86400'});res.end(icon(+im[1]));return}
@@ -55,7 +60,37 @@ const server=http.createServer(async(req,res)=>{
     req.on('close',()=>{clearInterval(t);live[me]&&live[me].delete(res)});return;
   }
   if(req.method==='POST'){
-    const b=await body(req);if(!auth(b.me,b.tok)){res.writeHead(403).end();return}
+    const b=await body(req);
+    if(u.pathname==='/auth/register'||u.pathname==='/auth/login'){
+      const me=String(b.me||''),pw=String(b.password||''),ip=req.socket.remoteAddress||'unknown';
+      if(!validPhone(me)||pw.length<10||pw.length>128){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Введите корректный номер и пароль от 10 до 128 символов'}));return}
+      if(!limited(ip+'|'+me,8)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много попыток. Попробуйте позже.'}));return}
+      let user=db.users[me];
+      if(u.pathname==='/auth/register'){
+        if(user&&typeof user!=='string'){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Аккаунт уже существует. Войдите.'}));return}
+        if(typeof user==='string'&&b.legacyTok!==user){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Этот номер уже занят старым аккаунтом. Войдите на прежнем устройстве и создайте пароль там.'}));return}
+        const salt=crypto.randomBytes(16).toString('hex'),ph=await passwordHash(pw,salt),token=crypto.randomBytes(32).toString('hex');
+        db.users[me]={salt,passwordHash:ph,tokenHashes:[hashToken(token)],name:String(b.name||'').trim().slice(0,30),createdAt:Date.now()};save();
+        res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,token,mode:'registered',name:db.users[me].name}));return;
+      }
+      if(!user||typeof user==='string'||!user.passwordHash){res.writeHead(401,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Неверный номер или пароль. Если это старый аккаунт, откройте его на прежнем устройстве и создайте пароль.'}));return}
+      const candidate=await passwordHash(pw,user.salt);
+      if(!crypto.timingSafeEqual(Buffer.from(candidate,'hex'),Buffer.from(user.passwordHash,'hex'))){res.writeHead(401,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Неверный номер или пароль'}));return}
+      const token=crypto.randomBytes(32).toString('hex');user.tokenHashes=Array.isArray(user.tokenHashes)?user.tokenHashes:[];user.tokenHashes.push(hashToken(token));if(user.tokenHashes.length>10)user.tokenHashes=user.tokenHashes.slice(-10);user.lastLogin=Date.now();save();
+      res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,token,mode:'login',name:user.name||''}));return;
+    }
+    if(!auth(b.me,b.tok)){res.writeHead(403).end();return}
+    if(u.pathname==='/auth/logout'){
+      const u=db.users[b.me],h=hashToken(b.tok);if(u&&typeof u==='object'&&Array.isArray(u.tokenHashes)){u.tokenHashes=u.tokenHashes.filter(x=>x!==h);save()}res.end('ok');return;
+    }
+    if(u.pathname==='/presence'){
+      db.presence[b.me]=Date.now();save();res.end('ok');return;
+    }
+    if(u.pathname==='/presence/list'){
+      const phones=Array.isArray(b.phones)?b.phones.slice(0,100).map(String).filter(x=>validPhone(x)&&x!==b.me):[];
+      const now=Date.now(),out={};for(const phone of phones){const ts=Number(db.presence[phone])||0;out[phone]={lastSeen:ts,online:!!ts&&now-ts<90000};}
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(out));return;
+    }
     if(u.pathname==='/send'){
       const to=String(b.to||'');if(!/^\d{7,15}$/.test(to)||typeof b.text!=='string'||!b.id){res.writeHead(400).end();return}
       const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:b.text.slice(0,4000),ts:+b.ts||Date.now()};

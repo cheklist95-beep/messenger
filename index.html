@@ -79,6 +79,39 @@ input{font:inherit;color:var(--fg)}
 @keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes pop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
 @keyframes fade{from{opacity:0}to{opacity:1}}
+
+/* Обновлённый визуальный слой: аккуратные поверхности, читаемая типографика и мобильная адаптация */
+:root{--bg:#f4f6fb;--card:#ffffff;--fg:#172033;--mut:#778198;--acc:#526dff;--acc2:#8b5cf6;--line:#e7ebf3;--shadow:0 8px 28px rgba(32,48,90,.075);--glow:rgba(82,109,255,.25);--grad:linear-gradient(135deg,#526dff 0%,#7959e8 100%)}
+:root[data-mode="dark"]{--bg:#0b1020;--card:#151d30;--fg:#eef2ff;--mut:#9aa7c2;--you:#202b42;--line:#27334b;--shadow:0 10px 28px rgba(0,0,0,.24);--glow:rgba(100,125,255,.22);color-scheme:dark}
+@media(prefers-color-scheme:dark){:root:not([data-mode="light"]){--bg:#0b1020;--card:#151d30;--fg:#eef2ff;--mut:#9aa7c2;--you:#202b42;--line:#27334b;--shadow:0 10px 28px rgba(0,0,0,.24);--glow:rgba(100,125,255,.22);color-scheme:dark}}
+body{letter-spacing:.005em;background:var(--bg)}
+#app{box-shadow:0 0 0 1px rgba(120,135,170,.08),0 18px 60px rgba(25,38,75,.08)}
+.login{width:min(88%,390px);gap:16px;padding:26px 22px 24px;border:1px solid var(--line);border-radius:28px;background:var(--card);box-shadow:var(--shadow)}
+.logo{width:76px;height:76px;border-radius:24px;font-size:38px;box-shadow:0 12px 28px var(--glow)}
+.login h1{font-size:28px;letter-spacing:-.7px}
+.login .sub{font-size:14px;line-height:1.5;margin: -8px 0 4px}
+.fld label{font-size:12px;font-weight:650;letter-spacing:.45px;margin:0 0 7px 4px}
+.fld input,.sheet input{min-height:50px;border-radius:15px;padding:13px 15px;background:var(--bg);border:1px solid var(--line)}
+.fld input:focus,.sheet input:focus,.bar input:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--glow)}
+.btn{min-height:49px;border-radius:15px;font-weight:700;letter-spacing:.1px;box-shadow:0 7px 18px var(--glow)}
+.btn.sec{border:1px solid var(--line)}
+.hd{padding-left:16px;padding-right:16px;box-shadow:0 5px 18px rgba(24,35,75,.12)}
+.hd b{letter-spacing:-.25px}
+#list{padding-top:10px}
+.c{padding:12px 16px;gap:14px;border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.av{width:52px;height:52px;box-shadow:0 3px 10px rgba(20,30,60,.12)}
+.ci .lm{font-size:13.5px}
+.fab{width:58px;height:58px;right:18px;box-shadow:0 9px 24px var(--glow)}
+#msgs{padding:16px 12px;gap:5px}
+.m{padding:10px 13px 7px;border-radius:18px;line-height:1.42}
+.bar{padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));gap:9px}
+.bar input{min-height:46px;background:var(--bg);border:1px solid var(--line)}
+.send{width:46px;height:46px;box-shadow:0 5px 14px var(--glow)}
+.sheet{border-radius:26px 26px 0 0;border:1px solid var(--line);box-shadow:0 -12px 36px rgba(10,20,50,.12)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(min-width:721px){body{padding:18px 0}#app{height:calc(100% - 36px);min-height:560px;border-radius:24px;overflow:hidden}.hd{border-radius:24px 24px 0 0}}
+@media(max-width:420px){.login{width:calc(100% - 34px);padding:24px 18px;border-radius:24px}.login h1{font-size:26px}.c{padding-left:13px;padding-right:13px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
@@ -157,45 +190,55 @@ function login(msg){
   if(peer){try{peer.destroy()}catch(e){}peer=null}
   if(es){try{es.close()}catch(_){}es=null}clearTimeout(esTimer);
   ls('auto','0');app.textContent='';app.removeAttribute('style');applyBg(app,'aurora');
-  const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub','Войдите один раз — дальше всё запомнится'));
-  const a=el('input');a.type='tel';a.placeholder='+7 900 000 00 00';a.value=ls('me')||'';
-  const n=el('input');n.placeholder='Как вас зовут';n.value=ls('nm')||'';
+  const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub','Вход по номеру телефона и паролю'));
+  const a=el('input');a.type='tel';a.inputMode='tel';a.autocomplete='tel';a.placeholder='+7 900 000 00 00';a.value=ls('me')||'';
+  const n=el('input');n.placeholder='Как вас зовут';n.autocomplete='name';n.value=ls('nm')||'';
+  const pw=el('input');pw.type='password';pw.autocomplete='current-password';pw.placeholder='Пароль (минимум 10 символов)';
+  const pw2=el('input');pw2.type='password';pw2.autocomplete='new-password';pw2.placeholder='Повторите пароль';
   const f1=el('div','fld');f1.append(el('label','','НОМЕР ТЕЛЕФОНА'),a);
   const f2=el('div','fld');f2.append(el('label','','ВАШЕ ИМЯ'),n);
-  const e=el('div','err',msg||'');const go=el('button','btn','Войти');
-  w.append(f1,f2,e,go,el('div','note','Если у собеседника нет интернета, сообщение подождёт на сервере и придёт, как только связь появится.'));
-  app.append(w);
-  go.onclick=()=>{
-    const x=digits(a.value);if(x.length<7){e.textContent='Введите номер полностью';return}
-    const nm=n.value.trim()||('+'+x);ls('me',x);ls('nm',nm);ls('auto','1');
-    try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()}catch(_){}
-    enter(x,nm);
+  const f3=el('div','fld');f3.append(el('label','','ПАРОЛЬ'),pw);
+  const f4=el('div','fld');f4.append(el('label','','ПОВТОРИТЕ ПАРОЛЬ'),pw2);
+  const e=el('div','err',msg||'');
+  let mode='login';const go=el('button','btn','Войти'),toggle=el('button','btn sec','Создать новый аккаунт');
+  const renderMode=()=>{const reg=mode==='register';f2.style.display=reg?'':'none';f4.style.display=reg?'':'none';pw.autocomplete=reg?'new-password':'current-password';pw.placeholder=reg?'Придумайте пароль (минимум 10 символов)':'Введите пароль';go.textContent=reg?'Создать аккаунт':'Войти';toggle.textContent=reg?'Уже есть аккаунт? Войти':'Создать новый аккаунт';e.textContent='';};
+  toggle.onclick=()=>{mode=mode==='login'?'register':'login';renderMode()};
+  go.onclick=async()=>{
+    const x=digits(a.value),password=pw.value,nm=n.value.trim()||('+'+x);
+    if(x.length<7||x.length>15){e.textContent='Введите номер телефона полностью';return}
+    if(password.length<10||password.length>128){e.textContent='Пароль должен содержать от 10 до 128 символов';return}
+    if(mode==='register'&&password!==pw2.value){e.textContent='Пароли не совпадают';return}
+    if(mode==='register'&&!n.value.trim()){e.textContent='Введите ваше имя';return}
+    go.disabled=true;go.textContent='Проверяем...';e.textContent='';
+    try{
+      const legacyTok=ls('tok')||'';
+      const r=await fetch('/auth/'+(mode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,password,name:nm,legacyTok})});
+      const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'Не удалось выполнить вход');
+      ls('me',x);ls('nm',data.name||nm);ls('tok',data.token);ls('auto','1');
+      try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()}catch(_){}
+      enter(x,nm);
+    }catch(err){go.disabled=false;renderMode();e.textContent=err.message||'Ошибка соединения';}
   };
+  w.append(f1,f2,f3,f4,e,go,toggle,el('div','note','Пароль хранится на сервере только в виде криптографического хеша. Не используйте пароль от других сайтов.'));
+  app.append(w);renderMode();
 }
 function enter(x,nm){
   me=x;myName=nm;
   try{st=JSON.parse(ls('mm_'+me)||'')}catch(_){st={contacts:{},msgs:{},read:{}}}
   st.contacts=st.contacts||{};st.msgs=st.msgs||{};st.read=st.read||{};
-  view={t:'home'};startPeer();startRelay();home();flushAll();try{enablePush(false)}catch(_){}try{navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js')}catch(_){}
+  view={t:'home'};startPeer();startRelay();api('/presence',{}).catch(()=>{});home();flushAll();try{enablePush(false)}catch(_){}try{navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js')}catch(_){}
 }
 function startPeer(){
-  if(peer){try{peer.destroy()}catch(e){}}
-  status='подключение...';setStatus();
-  peer=new Peer('mm'+me);const cur=peer;
-  setTimeout(()=>{if(peer===cur&&!cur.open){status='нет ответа от сервиса связи';setStatus()}},15000);
-  peer.on('open',()=>{status='онлайн';setStatus();flushAll()});
-  peer.on('connection',c=>wire(c));
-  peer.on('disconnected',()=>{if(status==='онлайн'){status='переподключение...';setStatus()}try{peer.reconnect()}catch(e){}});
-  peer.on('error',e=>{
-    if(e.type==='unavailable-id'){status='номер занят — закройте приложение на другом устройстве';setStatus();setTimeout(startPeer,8000)}
-    else if(['network','server-error','socket-error','socket-closed'].includes(e.type)){status='нет связи ('+e.type+'), повтор...';setStatus();setTimeout(startPeer,6000)}
-    else if(e.type==='peer-unavailable'){const m=/mm(\d+)/.exec(e.message||'');if(m){pst[m[1]]='offline';delete connecting[m[1]];updPL();if(view.t==='chat')fillChat()}}
-    else{status='ошибка: '+e.type;setStatus()}
-  });
+  // Не используем публичный PeerJS Cloud: обмен сообщениями идёт через собственный HTTPS-сервер.
+  // Это убирает внешнюю точку сигнализации, которая может быть недоступна в отдельных сетях.
+  if(peer){try{peer.destroy()}catch(e){}peer=null}
+  status='подключение к серверу...';setStatus();
 }
-const pst={};
+const pst={},presenceState={};
+function loadPresence(p){api('/presence/list',{phones:[p]}).then(r=>r.json()).then(d=>{presenceState[p]=d[p]||{lastSeen:0,online:false};updPL()}).catch(()=>{});}
+function presenceLabel(p){const v=presenceState[p];if(!v)return 'статус обновляется...';if(v.online)return 'в сети';if(!v.lastSeen)return 'ещё не заходил(а)';const d=new Date(v.lastSeen),today=new Date();const same=d.toDateString()===today.toDateString();return 'был(а) в сети '+(same?'сегодня в '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):d.toLocaleString([],{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}));}
 // ===== доставка через свой сервер: очередь + Web Push =====
-const tok=()=>{let t=ls('tok');if(!t){t=Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)+Date.now().toString(36);ls('tok',t)}return t};
+const tok=()=>ls('tok')||'';
 const api=(p,b)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({me,tok:tok()},b))});
 const inflight={};let es=null,esTimer=null;
 async function relaySend(p,m){
@@ -206,9 +249,10 @@ async function relaySend(p,m){
 function startRelay(){
   if(es){try{es.close()}catch(_){}es=null}clearTimeout(esTimer);if(!me)return;
   try{
-    const cur=es=new EventSource('/stream?me='+me+'&tok='+tok());
+    const cur=es=new EventSource('/stream?me='+encodeURIComponent(me)+'&tok='+encodeURIComponent(tok()));
+    cur.onopen=()=>{if(es===cur){status='онлайн';setStatus();flushAll()}};
     cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);ingest(String(d.from),d.id,d.text,d.ts,d.name);refresh(String(d.from));api('/ack',{ids:[d.id]}).catch(()=>{})}catch(_){}});
-    cur.onerror=()=>{if(es===cur){try{cur.close()}catch(_){}esTimer=setTimeout(startRelay,4000)}};
+    cur.onerror=()=>{if(es===cur){status='нет связи с сервером, переподключение...';setStatus();try{cur.close()}catch(_){}esTimer=setTimeout(startRelay,4000)}};
   }catch(_){esTimer=setTimeout(startRelay,8000)}
 }
 function ingest(p,id,text,ts,name){
@@ -239,7 +283,7 @@ function bellSheet(){
 }
 function updPL(){
   const p=view.p,s=pst[p];
-  const txt=s==='online'?'собеседник на связи':s==='offline'?'не в сети · сообщения дождутся его':s==='connecting'?'ищем собеседника...':'';
+  const txt=s==='online'?'собеседник на связи':s==='connecting'?'ищем собеседника...':presenceLabel(p);
   document.querySelectorAll('.pl').forEach(x=>x.textContent=txt);
 }
 function wire(c){
@@ -273,10 +317,10 @@ function trySend(p){
       setTimeout(()=>{if(m.st==='pending')relaySend(p,m)},4000)}
     else relaySend(p,m);
   });
-  if(peer&&peer.open&&!(c&&c.open)&&!connecting[p]){connecting[p]=1;pst[p]='connecting';updPL();wire(peer.connect('mm'+p,{reliable:true}));setTimeout(()=>{if(connecting[p]){delete connecting[p];if(pst[p]==='connecting'){pst[p]='offline';updPL()}}},10000)}
 }
 function flushAll(){Object.keys(st.msgs).forEach(trySend)}
 setInterval(()=>{if(me)flushAll()},8000);
+setInterval(()=>{if(me&&!document.hidden)api('/presence',{}).catch(()=>{})},30000);
 function sendMsg(p,text){
   const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text,ts:Date.now(),st:'pending'};
   list_(p).push(m);save();refresh(p);trySend(p);
@@ -294,7 +338,7 @@ function home(){
   view={t:'home'};app.textContent='';app.removeAttribute('style');
   const hd=header();const t=el('div','t');t.append(el('b','',myName));
   const s=el('small');s.append(el('span','dot'),el('span','stx',status));t.append(s);
-  const out=el('button','ib','⎋');out.title='Выйти';out.onclick=()=>login();
+  const out=el('button','ib','⎋');out.title='Выйти';out.onclick=async()=>{try{await api('/auth/logout',{})}catch(_){}ls('tok',null);ls('auto','0');login()};
   const pal=el('button','ib','🎨');pal.title='Оформление';pal.onclick=themeSheet;
   const bell=el('button','ib','🔔');bell.title='Уведомления';bell.onclick=bellSheet;
   hd.append(avatar(me,true),t,bell,pal,out);
@@ -328,10 +372,10 @@ function addSheet(){
   app.append(ov);num.focus();
 }
 function openChat(p){
-  view={t:'chat',p};markRead(p);app.textContent='';app.removeAttribute('style');
+  view={t:'chat',p};markRead(p);app.textContent='';app.removeAttribute('style');loadPresence(p);
   const hd=header();const back=el('button','ib','←');back.onclick=()=>{markRead(p);home()};
   const t=el('div','t');t.append(el('b','',nameOf(p)));
-  const s=el('small');s.append(el('span','dot'),el('span','stx',status));t.append(s,el('small','pl'));
+  const s=el('small');s.append(el('span','dot'),el('span','stx',status));t.append(s,el('small','pl','+ '+p+' · '+presenceLabel(p))); 
   hd.append(back,avatar(p),t);
   const box=el('div');box.id='msgs';applyBg(box);const bar=el('div','bar');
   const inp=el('input');inp.placeholder='Сообщение';inp.autocomplete='off';const sb=el('button','send','➤');
@@ -356,11 +400,12 @@ function fillChat(){
   if(list_(p).some(m=>m.st==='pending'))box.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
   markRead(p);box.scrollTop=box.scrollHeight;
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!peer||peer.disconnected)startPeer();if(!es||es.readyState===2)startRelay();flushAll()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!es||es.readyState===2)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
 applyTheme();
-// автоматический вход: номер и имя запоминаются
-(function(){const x=ls('me'),n=ls('nm');if(x&&n&&ls('auto')==='1'){enter(x,n)}else login()})();
+// Автовход только на этом устройстве: используется сохранённый локально токен сессии.
+// На другом устройстве токена нет, поэтому потребуется номер и пароль.
+(function(){const x=ls('me'),n=ls('nm'),tok=ls('tok');if(x&&n&&tok&&ls('auto')==='1'){enter(x,n)}else login()})();
 </script>
 </body>
 </html>
