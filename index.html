@@ -112,6 +112,22 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 @media(min-width:721px){body{padding:18px 0}#app{height:calc(100% - 36px);min-height:560px;border-radius:24px;overflow:hidden}.hd{border-radius:24px 24px 0 0}}
 @media(max-width:420px){.login{width:calc(100% - 34px);padding:24px 18px;border-radius:24px}.login h1{font-size:26px}.c{padding-left:13px;padding-right:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Поиск и небольшие детали навигации */
+.search-wrap{display:flex;align-items:center;gap:10px;margin:12px 14px 4px;padding:0 15px;min-height:48px;border:1px solid var(--line);border-radius:16px;background:var(--card);box-shadow:var(--shadow)}
+.search-icon{font-size:23px;line-height:1;color:var(--mut);transform:rotate(-15deg)}
+.search-input{width:100%;min-width:0;height:46px;padding:0;border:0!important;outline:0;background:transparent!important;color:var(--fg);font-size:14px}
+.search-input::placeholder{color:var(--mut)}
+.search-wrap:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px var(--glow)}
+.c{border-radius:14px;margin:2px 8px;cursor:pointer}
+.c:active{transform:scale(.995)}
+.hd .ib{transition:background .15s,transform .15s}
+.hd .ib:active{transform:scale(.94);background:rgba(255,255,255,.3)}
+#msgs{scroll-behavior:smooth}
+.bar{box-shadow:0 -5px 22px rgba(20,30,60,.045)}
+.send{transition:transform .15s,filter .15s}
+.send:active{transform:scale(.93);filter:brightness(.94)}
+@media(max-width:420px){.search-wrap{margin:10px 12px 3px;min-height:46px}.search-input{height:44px}}
 </style>
 </head>
 <body>
@@ -402,6 +418,7 @@ function refresh(p){if(view.t==='chat'&&view.p===p)fillChat();else if(view.t==='
 function header(){
   const hd=el('div','hd');return hd;
 }
+let chatSearch='';
 function home(){
   view={t:'home'};app.textContent='';app.removeAttribute('style');
   const hd=header();const t=el('div','t');t.append(el('b','',myName));
@@ -410,13 +427,28 @@ function home(){
   const pal=el('button','ib','🎨');pal.title='Оформление';pal.onclick=themeSheet;
   const bell=el('button','ib','🔔');bell.title='Уведомления';bell.onclick=bellSheet;
   hd.append(avatar(me,true),t,bell,pal,out);
+  const searchWrap=el('div','search-wrap'),search=el('input','search-input');
+  search.type='search';search.placeholder='Поиск по имени, номеру или сообщению';search.value=chatSearch;search.setAttribute('aria-label','Поиск по чатам');
+  search.oninput=()=>{chatSearch=search.value;fillHome()};
+  searchWrap.append(el('span','search-icon','⌕'),search);
   const l=el('div');l.id='list';applyBg(l,'aurora');
-  const fab=el('button','fab','＋');fab.onclick=addSheet;
-  app.append(hd,l,fab);fillHome();setStatus();
+  const fab=el('button','fab','＋');fab.onclick=addSheet;fab.title='Добавить контакт';fab.setAttribute('aria-label','Добавить контакт');
+  app.append(hd,searchWrap,l,fab);fillHome();setStatus();
 }
 function fillHome(){
-  const l=document.getElementById('list');if(!l)return;l.textContent='';const ps=peers();
-  if(!ps.length){const e=el('div','empty');e.append(el('div','e','👋'),el('div','','Контактов пока нет.'),el('div','','Нажмите «＋» и добавьте номер друга.'));l.append(e);return}
+  const l=document.getElementById('list');if(!l)return;l.textContent='';
+  const all=peers(),q=chatSearch.trim().toLocaleLowerCase();
+  const ps=all.filter(p=>{
+    if(!q)return true;
+    const ms=list_(p),last=ms[ms.length-1];
+    return (nameOf(p)+' '+p+' '+(last?.text||'')).toLocaleLowerCase().includes(q);
+  });
+  if(!ps.length){
+    const e=el('div','empty');
+    if(all.length)e.append(el('div','e','🔎'),el('div','','Ничего не найдено'),el('div','','Попробуйте другое имя или номер.'));
+    else e.append(el('div','e','👋'),el('div','','Контактов пока нет.'),el('div','','Нажмите «＋» и добавьте номер друга.'));
+    l.append(e);return;
+  }
   ps.forEach(p=>{
     const r=el('div','c');r.append(avatar(p));
     const ms=list_(p),last=ms[ms.length-1],ci=el('div','ci');
