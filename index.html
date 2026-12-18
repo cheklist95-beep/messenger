@@ -586,7 +586,7 @@ function refresh(p){if(view.t==='chat'&&view.p===p)fillChat();else if(view.t==='
 function header(){
   const hd=el('div','hd');return hd;
 }
-let chatSearch='';
+let chatSearch='',chatSearchTimer=null;
 function home(){
   view={t:'home'};app.textContent='';app.removeAttribute('style');
   const hd=header();const t=el('div','t');t.append(el('b','',myName));
@@ -597,7 +597,7 @@ function home(){
   hd.append(avatar(me,true),t,bell,pal,out);
   const searchWrap=el('div','search-wrap'),search=el('input','search-input');
   search.type='search';search.placeholder='Поиск по имени, номеру или сообщению';search.value=chatSearch;search.setAttribute('aria-label','Поиск по чатам');
-  search.oninput=()=>{chatSearch=search.value;fillHome()};
+  search.oninput=()=>{chatSearch=search.value;clearTimeout(chatSearchTimer);chatSearchTimer=setTimeout(fillHome,120)};
   searchWrap.append(el('span','search-icon','⌕'),search);
   const l=el('div');l.id='list';applyBg(l,'aurora');
   const fab=el('button','fab','＋');fab.onclick=addSheet;fab.title='Добавить контакт';fab.setAttribute('aria-label','Добавить контакт');
