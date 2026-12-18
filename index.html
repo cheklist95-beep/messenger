@@ -425,6 +425,11 @@ function ingest(p,id,text,ts,name,photoId,audioId){
 }
 const b64=s=>{const p='='.repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
 async function enablePush(ask){
+  if(window.SnichatNativePush&&typeof window.SnichatNativePush.getFcmToken==='function'){
+    const token=window.SnichatNativePush.getFcmToken();
+    if(token){const r=await api('/fcm/register',{token});if(!r.ok)throw new Error('Не удалось зарегистрировать Android push');return 'native'}
+    return 'native-pending';
+  }
   if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return 'unsupported';
   let perm=Notification.permission;if(perm==='default'&&ask)perm=await Notification.requestPermission();
   if(perm!=='granted')return perm;
@@ -502,7 +507,7 @@ function bellSheet(){
   const msg=el('div','note','');
   const on=el('button','btn','Включить уведомления');
   on.onclick=async()=>{msg.textContent='...';let r='error';try{r=await enablePush(true)}catch(_){}
-    msg.textContent=r==='ok'?'✓ Готово: уведомления будут приходить, даже когда приложение закрыто':r==='denied'?'Уведомления запрещены в настройках браузера':r==='unsupported'?'Браузер не поддерживает пуш. На iPhone: Safari → Поделиться → «На экран Домой», затем откройте иконку':'Не получилось, попробуйте ещё раз'};
+    msg.textContent=r==='native'?'✓ Android-уведомления подключены к этому устройству':r==='native-pending'?'Firebase получает токен устройства. Закройте и снова откройте приложение через несколько секунд.':r==='ok'?'✓ Готово: уведомления будут приходить, даже когда приложение закрыто':r==='denied'?'Уведомления запрещены в настройках браузера':r==='unsupported'?'Браузер не поддерживает пуш. На iPhone: Safari → Поделиться → «На экран Домой», затем откройте иконку':'Не получилось, попробуйте ещё раз'};
   const ok=el('button','btn sec','Закрыть');ok.onclick=()=>ov.remove();
   sh.append(el('h3','','Уведомления'),on,msg,ok);ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
 }
