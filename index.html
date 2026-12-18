@@ -460,15 +460,51 @@ function fillHome(){
 }
 function addSheet(){
   const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
+  const title=el('h3','','Новый контакт');
   const num=el('input');num.type='tel';num.placeholder='Номер телефона друга';
   const nm=el('input');nm.placeholder='Имя (как подписать)';
   const row=el('div','row');const c=el('button','btn sec','Отмена'),ok=el('button','btn','Добавить');row.append(c,ok);
-  const e=el('div','err');sh.append(el('h3','','Новый контакт'),num,nm,e,row);
+  const e=el('div','err');
+  const phoneTitle=el('h4','','Добавить по номеру');
+  const bookTitle=el('h4','','Контакты из телефонной книги');
+  const pick=el('button','btn sec','Выбрать контакты телефона');
+  const hint=el('div','note','Выбери контакты — покажем только тех, кто уже зарегистрирован в мессенджере.');
+  const results=el('div');
+  sh.append(title,phoneTitle,num,nm,e,row,bookTitle,pick,hint,results);
   ov.onclick=ev=>{if(ev.target===ov)ov.remove()};c.onclick=()=>ov.remove();
   ok.onclick=()=>{const p=digits(num.value);if(p.length<7){e.textContent='Введите номер полностью';return}
     if(p===me){e.textContent='Это ваш номер';return}
     if(!st.contacts[p])st.contacts[p]=nm.value.trim()||('+'+p);else if(nm.value.trim())st.contacts[p]=nm.value.trim();
     save();ov.remove();openChat(p)};
+  pick.onclick=async()=>{
+    e.textContent='';results.textContent='';
+    if(!navigator.contacts||typeof navigator.contacts.select!=='function'){
+      e.textContent='Браузер не поддерживает выбор контактов. Открой мессенджер в Chrome на Android или добавь номер вручную.';
+      return;
+    }
+    pick.disabled=true;pick.textContent='Загружаем контакты…';
+    try{
+      const chosen=await navigator.contacts.select(['name','tel'],{multiple:true});
+      const names={};
+      const phones=[...new Set(chosen.flatMap(c=>(c.tel||[]).map(digits).filter(p=>p.length>=7&&p.length<=15&&p!==me)))].slice(0,100);
+      chosen.forEach(c=>(c.tel||[]).forEach(raw=>{const p=digits(raw);if(phones.includes(p)&&!names[p])names[p]=(c.name||[])[0]||('+'+p)}));
+      if(!phones.length){results.append(el('div','note','Не выбраны номера телефонов.'));return}
+      const r=await api('/contacts/match',{phones});
+      if(!r.ok)throw new Error('Не удалось проверить контакты. Попробуй ещё раз.');
+      const data=await r.json(),matches=Array.isArray(data.contacts)?data.contacts:[];
+      if(!matches.length){results.append(el('div','note','Среди выбранных контактов пока нет пользователей мессенджера.'));return}
+      matches.forEach(item=>{
+        const p=digits(item.phone);if(!p||p===me)return;
+        const line=el('div','c');line.append(avatar(p));
+        const info=el('div','ci');info.append(el('b','',names[p]||item.name||('+'+p)),el('div','lm','+'+p));
+        line.append(info);line.style.cursor='pointer';
+        line.onclick=()=>{st.contacts[p]=names[p]||item.name||('+'+p);save();ov.remove();openChat(p)};
+        results.append(line);
+      });
+    }catch(err){
+      if(err&&err.name!=='AbortError')e.textContent=err.message||'Не удалось открыть телефонную книгу.';
+    }finally{pick.disabled=false;pick.textContent='Выбрать контакты телефона'}
+  };
   app.append(ov);num.focus();
 }
 function openChat(p){
