@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Создание ключей уведомлений</title>
+<style>body{font:16px system-ui;max-width:640px;margin:32px auto;padding:0 16px;background:#111;color:#eee}button{padding:14px 18px;border:0;border-radius:10px;font-size:16px}textarea{width:100%;min-height:76px;margin:8px 0 16px;background:#222;color:#fff;border:1px solid #555;border-radius:8px;padding:10px;box-sizing:border-box}small{color:#bbb}.warn{color:#ffcc80}</style>
+<h2>Новые ключи уведомлений</h2>
+<p>Ключи создаются прямо в этом браузере. Они не отправляются на сервер и не сохраняются на сайте.</p>
+<button id="make">Создать новые ключи</button>
+<div id="out" hidden>
+<p>VAPID_PUBLIC</p><textarea id="pub" readonly></textarea><button data-copy="pub">Копировать public</button>
+<p>VAPID_PRIVATE</p><textarea id="priv" readonly></textarea><button data-copy="priv">Копировать private</button>
+<p class="warn">Не отправляйте private key в чат и никому его не показывайте. Вставьте оба значения только в Environment Variables вашего Render-сервиса.</p>
+</div>
+<script>
+const b64u = bytes => {let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')};
+document.getElementById('make').onclick=async()=>{
+ const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const jwk=await crypto.subtle.exportKey('jwk',pair.privateKey);
+ const dec=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+ const pub=new Uint8Array(65);pub[0]=4;pub.set(dec(jwk.x),1);pub.set(dec(jwk.y),33);
+ document.getElementById('pub').value=b64u(pub);
+ document.getElementById('priv').value=b64u(dec(jwk.d));
+ document.getElementById('out').hidden=false;
+};
+document.querySelectorAll('[data-copy]').forEach(btn=>btn.onclick=async()=>{const el=document.getElementById(btn.dataset.copy);await navigator.clipboard.writeText(el.value);btn.textContent='Скопировано'});
+</script></html>
