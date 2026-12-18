@@ -108,6 +108,16 @@ const server=http.createServer(async(req,res)=>{
       if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true}));return;
     }
+    if(u.pathname==='/contacts/find'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
+      const phone=String(b.phone||'').replace(/\\D/g,'');
+      if(!validPhone(phone)||phone===String(b.me)){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Введите полный номер с кодом страны'}));return}
+      if(!limited('contact-find|'+String(b.me),20,15*60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много поисков. Попробуйте через 15 минут.'}));return}
+      const user=db.users[phone],profile=db.profiles[phone]||{};
+      if(!user){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({found:false}));return}
+      const name=String(profile.name||(user&&typeof user==='object'?user.name:'')||'').trim().slice(0,30);
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({found:true,contact:{phone,name}}));return;
+    }
     if(u.pathname==='/contacts/match'){
       if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
       const phones=Array.isArray(b.phones)?[...new Set(b.phones.slice(0,100).map(x=>String(x)).filter(x=>validPhone(x)&&x!==String(b.me)))]:[];
