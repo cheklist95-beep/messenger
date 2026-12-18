@@ -132,6 +132,11 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,token,mode:'login',name:user.name||''}));return;
     }
     if(!auth(b.me,b.tok)){res.writeHead(403).end();return}
+    if(u.pathname==='/backup/export'){
+      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="messenger-backup-'+new Date().toISOString().slice(0,10)+'.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+      res.end(JSON.stringify({createdAt:new Date().toISOString(),database:db}));
+      return;
+    }
     if(u.pathname==='/photos/prepare'){
       if(!SB||!SBK){res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Хранилище фотографий пока не настроено'}));return}
       const to=String(b.to||''),retention=['permanent','week','day'].includes(b.retention)?b.retention:'day';
