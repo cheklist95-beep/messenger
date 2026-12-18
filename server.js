@@ -18,7 +18,7 @@ async function boot(){
   db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
   if(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)db.vapid={publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE};
-  if(!db.vapid)db.vapid=webpush.generateVAPIDKeys();
+  if(!db.vapid||typeof db.vapid.publicKey!=='string'||!db.vapid.publicKey||typeof db.vapid.privateKey!=='string'||!db.vapid.privateKey)db.vapid=webpush.generateVAPIDKeys();
   webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',db.vapid.publicKey,db.vapid.privateKey);
   await flush();server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
 }
@@ -148,7 +148,7 @@ const server=http.createServer(async(req,res)=>{
       const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:b.text.slice(0,4000),ts:+b.ts||Date.now()};
       const box=db.inbox[to]=db.inbox[to]||[];
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
-        (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n');pushTo(to,m)}
+        (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
       res.end('ok');return}
     if(u.pathname==='/ack'){const ids=new Set(b.ids||[]);db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!ids.has(m.id));save();res.end('ok');return}
     if(u.pathname==='/sub'){if(b.sub&&b.sub.endpoint){db.subs[b.me]=b.sub;save()}res.end('ok');return}
