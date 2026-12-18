@@ -221,14 +221,14 @@ const server=http.createServer(async(req,res)=>{
       const phone=String(b.phone||'');if(!validPhone(phone)){res.writeHead(400).end();return}
       const profile=db.profiles[phone]||{},user=db.users[phone];
       const name=String(profile.name||(user&&typeof user==='object'?user.name:'')||'').slice(0,30);
-      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phone,name,avatar:typeof profile.avatar==='string'?profile.avatar:''}));return;
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phone,name,avatar:typeof profile.avatar==='string'?profile.avatar:'',about:typeof profile.about==='string'?profile.about:''}));return;
     }
     if(u.pathname==='/profile/update'){
-      const name=String(b.name||'').trim().slice(0,30),avatar=String(b.avatar||'');
+      const name=String(b.name||'').trim().slice(0,30),avatar=String(b.avatar||''),about=String(b.about||'').trim().slice(0,160);
       if(avatar.length>120000||(avatar&&!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(avatar))){res.writeHead(400).end('invalid avatar');return}
-      db.profiles[b.me]={name,avatar,updatedAt:Date.now()};
+      db.profiles[b.me]={...(db.profiles[b.me]||{}),name,avatar,about,updatedAt:Date.now()};
       if(db.users[b.me]&&typeof db.users[b.me]==='object')db.users[b.me].name=name;
-      save();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phone:b.me,name,avatar}));return;
+      save();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({phone:b.me,name,avatar,about}));return;
     }
     if(u.pathname==='/presence'){
       const now=Date.now();livePresence[b.me]=now;
