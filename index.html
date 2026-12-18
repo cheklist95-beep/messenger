@@ -5,6 +5,7 @@
 <title>Мессенджер</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#4f8cff">
 <style>
@@ -175,7 +176,7 @@ function enter(x,nm){
   me=x;myName=nm;
   try{st=JSON.parse(ls('mm_'+me)||'')}catch(_){st={contacts:{},msgs:{},read:{}}}
   st.contacts=st.contacts||{};st.msgs=st.msgs||{};st.read=st.read||{};
-  view={t:'home'};startPeer();startRelay();home();flushAll();try{enablePush(false)}catch(_){}
+  view={t:'home'};startPeer();startRelay();home();flushAll();try{enablePush(false)}catch(_){}try{navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js')}catch(_){}
 }
 function startPeer(){
   if(peer){try{peer.destroy()}catch(e){}}
