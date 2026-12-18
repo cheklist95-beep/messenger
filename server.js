@@ -58,6 +58,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&u.pathname==='/stream'){
     const me=u.searchParams.get('me');if(!auth(me,u.searchParams.get('tok'))){res.writeHead(403).end();return}
     res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Accel-Buffering':'no'});
+  res.write(': connected\n\n');
     (live[me]=live[me]||new Set()).add(res);
     (db.inbox[me]||[]).forEach(m=>res.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));
     const t=setInterval(()=>res.write(': ping\n\n'),25000);
