@@ -637,7 +637,7 @@ function fillHome(){
 function addSheet(){
   const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
   const title=el('h3','','Новый контакт');
-  const num=el('input');num.type='tel';num.placeholder='Номер телефона друга';
+  const num=el('input');num.type='tel';num.placeholder='Номер с кодом страны';
   const nm=el('input');nm.placeholder='Имя (как подписать)';
   const row=el('div','row');const c=el('button','btn sec','Отмена'),ok=el('button','btn','Добавить');row.append(c,ok);
   const e=el('div','err');
@@ -648,10 +648,19 @@ function addSheet(){
   const results=el('div');
   sh.append(title,phoneTitle,num,nm,e,row,bookTitle,pick,hint,results);
   ov.onclick=ev=>{if(ev.target===ov)ov.remove()};c.onclick=()=>ov.remove();
-  ok.onclick=()=>{const p=digits(num.value);if(p.length<7){e.textContent='Введите номер полностью';return}
+  ok.onclick=async()=>{const p=digits(num.value);if(p.length<7||p.length>15){e.textContent='Введите полный номер с кодом страны';return}
     if(p===me){e.textContent='Это ваш номер';return}
-    if(!st.contacts[p])st.contacts[p]=nm.value.trim()||('+'+p);else if(nm.value.trim())st.contacts[p]=nm.value.trim();
-    save();ov.remove();openChat(p)};
+    ok.disabled=true;ok.textContent='Ищем…';e.textContent='';
+    try{
+      const r=await api('/contacts/find',{phone:p}),data=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(data.error||'Не удалось выполнить поиск');
+      if(!data.found){e.textContent='Пользователь с таким номером не зарегистрирован.';return}
+      const contact=data.contact||{},found=digits(contact.phone||p);
+      st.contacts[found]=nm.value.trim()||contact.name||('+'+found);
+      save();ov.remove();openChat(found);
+    }catch(err){e.textContent=err.message||'Ошибка поиска'}
+    finally{ok.disabled=false;ok.textContent='Добавить'}
+  };
   pick.onclick=async()=>{
     e.textContent='';results.textContent='';
     if(!navigator.contacts||typeof navigator.contacts.select!=='function'){
