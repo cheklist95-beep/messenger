@@ -1,7 +1,7 @@
 const http=require('http'),fs=require('fs'),path=require('path'),webpush=require('web-push'),crypto=require('crypto');
 const DB=process.env.DATA||'data.json',UP=process.env.UPSTASH_URL,UT=process.env.UPSTASH_TOKEN;
 // PHOTO_STORAGE_V1: private Supabase Storage; the secret key stays on this server.
-const SB=String(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY,PHOTO_BUCKET='chat-photos';
+const SB=String(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY,PHOTO_BUCKET='chat-photos',AUDIO_BUCKET='chat-photos';
 let db={users:{},subs:{},inbox:{},presence:{},photos:{}},timer=null,dirty=false,flushing=null,vapidKeys=null;
 const rate=new Map();
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -26,6 +26,11 @@ async function cleanupPhotos(){
     }catch(e){console.log('photo cleanup deferred:',e.message);break}
   }
 }
+async function cleanupAudios(){
+  if(!SB||!SBK)return;
+  const now=Date.now(),expired=Object.values(db.audios||{}).filter(a=>a&&a.expiresAt&&a.expiresAt<=now&&a.path);
+  for(let i=0;i<expired.length;i+=100){const batch=expired.slice(i,i+100);try{await sb('/object/'+AUDIO_BUCKET,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:batch.map(a=>a.path)})});batch.forEach(a=>delete db.audios[a.id]);save()}catch(e){console.log('audio cleanup deferred:',e.message);break}}
+}
 async function up(cmd){if(!UP||!UT)throw new Error('UPSTASH_URL и UPSTASH_TOKEN обязательны');const r=await fetch(UP,{method:'POST',headers:{Authorization:'Bearer '+UT,'Content-Type':'application/json'},body:JSON.stringify(cmd)});let data;try{data=await r.json()}catch(e){throw new Error('Upstash вернул некорректный ответ')}if(!r.ok||data.error)throw new Error('Upstash error: '+(data.error||r.status));return data.result}
 function scheduleFlush(delay=1500){
   if(timer)return;
@@ -48,12 +53,12 @@ async function boot(){
   if((process.env.RENDER==='true'||process.env.RENDER_SERVICE_ID)&&!UP)throw new Error('На Render требуется постоянная база Upstash: задайте UPSTASH_URL и UPSTASH_TOKEN');
   if(UP){const v=await up(['GET','mmdb']);if(v)db=JSON.parse(v)}
   else{try{db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}}
-  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};
+  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
   vapidKeys=(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)?{publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE}:((db.vapid&&db.vapid.publicKey&&db.vapid.privateKey)?{publicKey:db.vapid.publicKey,privateKey:db.vapid.privateKey}:webpush.generateVAPIDKeys());
   db.vapid={publicKey:vapidKeys.publicKey};
   webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',vapidKeys.publicKey,vapidKeys.privateKey);
-  await flush();if(SB&&SBK){await cleanupPhotos().catch(e=>console.log('photo cleanup at boot:',e.message));setInterval(()=>cleanupPhotos().catch(e=>console.log('photo cleanup:',e.message)),30*60*1000)}server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
+  await flush();if(SB&&SBK){await cleanupPhotos().catch(e=>console.log('photo cleanup at boot:',e.message));await cleanupAudios().catch(e=>console.log('audio cleanup at boot:',e.message));setInterval(()=>{cleanupPhotos().catch(e=>console.log('photo cleanup:',e.message));cleanupAudios().catch(e=>console.log('audio cleanup:',e.message))},30*60*1000)}server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
 }
 
 const zlib=require('zlib');
@@ -79,7 +84,7 @@ const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript','.json':'a
 function body(req){return new Promise(r=>{let s='';req.on('data',c=>{s+=c;if(s.length>200000)req.destroy()});req.on('end',()=>{try{r(JSON.parse(s))}catch(e){r({})}})})}
 async function pushTo(to,m){
   const sub=db.subs[to];if(!sub)return;
-  try{await webpush.sendNotification(sub,JSON.stringify({title:m.name||('+'+m.from),body:m.photoId?'📷 Фото':String(m.text).slice(0,200),tag:'mm'+m.from}),{TTL:2419200,urgency:'high'})}
+  try{await webpush.sendNotification(sub,JSON.stringify({title:m.name||('+'+m.from),body:m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':String(m.text).slice(0,200),tag:'mm'+m.from}),{TTL:2419200,urgency:'high'})}
   catch(e){if(e.statusCode===404||e.statusCode===410){delete db.subs[to];save()}}
 }
 const server=http.createServer(async(req,res)=>{
@@ -136,6 +141,33 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="messenger-backup-'+new Date().toISOString().slice(0,10)+'.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       res.end(JSON.stringify({createdAt:new Date().toISOString(),database:db}));
       return;
+    }
+    if(u.pathname==='/audio/prepare'){
+      if(!SB||!SBK){res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Хранилище аудио пока не настроено'}));return}
+      const to=String(b.to||''),mime=String(b.mime||''),size=Number(b.size)||0;
+      if(!validPhone(to)||to===String(b.me)||!Object.prototype.hasOwnProperty.call(db.users,to)){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Контакт не найден'}));return}
+      if((db.blocks[b.me]&&db.blocks[b.me][to])||(db.blocks[to]&&db.blocks[to][b.me])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить голосовое сообщение этому контакту'}));return}
+      if(!/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a)(;.*)?$/i.test(mime)||size<1||size>15*1024*1024){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Запись должна быть аудио до 15 МБ'}));return}
+      const ext=/mp4|m4a/.test(mime)?'m4a':/ogg/.test(mime)?'ogg':/mpeg/.test(mime)?'mp3':/wav/.test(mime)?'wav':'webm';
+      const id=crypto.randomUUID(),now=Date.now(),path=chatKey(b.me,to)+'/audio/'+id+'.'+ext;
+      try{
+        const signed=await sb('/object/upload/sign/'+AUDIO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'}});
+        let uploadUrl=String(signed.url||'');if(!uploadUrl)throw new Error('Supabase не вернул адрес загрузки');
+        if(!/^https?:\/\//i.test(uploadUrl))uploadUrl=SB+'/storage/v1'+(uploadUrl.startsWith('/')?uploadUrl:'/'+uploadUrl);
+        if(signed.token&&!uploadUrl.includes('token='))uploadUrl+=(uploadUrl.includes('?')?'&':'?')+'token='+encodeURIComponent(signed.token);
+        db.audios[id]={id,path,chat:chatKey(b.me,to),from:String(b.me),to,mime:mime.split(';')[0],size,createdAt:now,expiresAt:now+86400000,uploaded:false};save();
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({id,uploadUrl,expiresAt:db.audios[id].expiresAt}));return;
+      }catch(e){res.writeHead(502,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Не удалось подготовить загрузку аудио'}));console.log('audio prepare:',e.message);return}
+    }
+    if(u.pathname==='/audio/complete'){
+      const id=String(b.id||''),a=db.audios[id];if(!a||a.from!==String(b.me)){res.writeHead(404).end();return}
+      a.uploaded=true;a.uploadedAt=Date.now();save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,id}));return;
+    }
+    if(u.pathname==='/audio/url'){
+      const id=String(b.id||''),a=db.audios[id],who=String(b.me);
+      if(!a||!a.uploaded||a.expiresAt<=Date.now()||![a.from,a.to].includes(who)){res.writeHead(404).end();return}
+      try{const signed=await sb('/object/sign/'+AUDIO_BUCKET+'/'+a.path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})});const raw=String(signed.signedURL||signed.signedUrl||''),url=/^https?:\/\//i.test(raw)?raw:SB+'/storage/v1'+(raw.startsWith('/')?raw:'/'+raw);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({url}));return}
+      catch(e){res.writeHead(502).end();console.log('audio url:',e.message);return}
     }
     if(u.pathname==='/photos/prepare'){
       if(!SB||!SBK){res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Хранилище фотографий пока не настроено'}));return}
@@ -228,11 +260,12 @@ const server=http.createServer(async(req,res)=>{
     }
     if(u.pathname==='/send'){
       const to=String(b.to||''),from=String(b.me||'');
-      if(!validPhone(to)||(!b.photoId&&typeof b.text!=='string')||!b.id){res.writeHead(400).end();return}
+      if(!validPhone(to)||(!b.photoId&&!b.audioId&&typeof b.text!=='string')||!b.id){res.writeHead(400).end();return}
       if(b.photoId){const ph=db.photos[String(b.photoId)];if(!ph||!ph.uploaded||ph.chat!==chatKey(from,to)||ph.expiresAt&&ph.expiresAt<=Date.now()||![ph.from,ph.to].includes(from)){res.writeHead(400).end();return}}
+      if(b.audioId){const au=db.audios[String(b.audioId)];if(!au||!au.uploaded||au.chat!==chatKey(from,to)||au.expiresAt<=Date.now()||![au.from,au.to].includes(from)){res.writeHead(400).end();return}}
       db.blocks=db.blocks||{};
       if((db.blocks[from]&&db.blocks[from][to])||(db.blocks[to]&&db.blocks[to][from])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить сообщение этому контакту'}));return}
-      const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,ts:+b.ts||Date.now()};
+      const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,audioId:b.audioId?String(b.audioId):null,ts:+b.ts||Date.now()};
       const box=db.inbox[to]=db.inbox[to]||[];
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
         (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
