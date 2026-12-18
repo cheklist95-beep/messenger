@@ -322,7 +322,7 @@ function trySend(p){
 }
 function flushAll(){Object.keys(st.msgs).forEach(trySend)}
 setInterval(()=>{if(me)flushAll()},8000);
-setInterval(()=>{if(me&&!document.hidden)api('/presence',{}).catch(()=>{})},30000);
+setInterval(()=>{if(me&&!document.hidden){api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p)}},30000);
 function sendMsg(p,text){
   const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text,ts:Date.now(),st:'pending'};
   list_(p).push(m);save();refresh(p);trySend(p);
