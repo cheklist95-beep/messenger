@@ -3,6 +3,8 @@ package com.messenger.cosmic;
 import android.Manifest;
 import android.os.Build;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Context;
@@ -82,6 +84,17 @@ public class MainActivity extends Activity {
         if (webView != null) webView.evaluateJavascript("window.snichatContactsReady && window.snichatContactsReady(" + JSONObject.quote(payload) + ")", null);
     }
 
+    private void ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null && manager.getNotificationChannel("snichat_messages") == null) {
+                NotificationChannel channel = new NotificationChannel("snichat_messages", "Сообщения", NotificationManager.IMPORTANCE_HIGH);
+                channel.setDescription("Уведомления о новых сообщениях snichat");
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+
     private void refreshFcmToken() {
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
             getSharedPreferences("snichat_push", MODE_PRIVATE).edit().putString("fcm_token", token).apply();
@@ -92,6 +105,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ensureNotificationChannel();
 
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF080D20);
