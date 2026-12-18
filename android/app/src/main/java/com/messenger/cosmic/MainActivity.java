@@ -8,6 +8,10 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.ContactsContract;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -32,15 +36,50 @@ public class MainActivity extends Activity {
     private static final String APP_URL = "https://messenger-ovzp.onrender.com/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
+    private static final int CONTACTS_PERMISSION_REQUEST = 704;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
 
     private class NativePushBridge {
+        @JavascriptInterface public void requestContacts() {
+            runOnUiThread(() -> {
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                    sendContactsToWeb();
+                } else {
+                    requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, CONTACTS_PERMISSION_REQUEST);
+                }
+            });
+        }
         @JavascriptInterface public String getFcmToken() {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
+    }
+
+    private void sendContactsToWeb() {
+        JSONArray contacts = new JSONArray();
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC");
+            if (cursor != null) {
+                int nameCol = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME);
+                int phoneCol = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
+                while (cursor.moveToNext() && contacts.length() < 500) {
+                    JSONObject item = new JSONObject();
+                    item.put("name", nameCol >= 0 ? cursor.getString(nameCol) : "");
+                    item.put("tel", phoneCol >= 0 ? cursor.getString(phoneCol) : "");
+                    contacts.put(item);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        String payload = contacts.toString();
+        if (webView != null) webView.evaluateJavascript("window.snichatContactsReady && window.snichatContactsReady(" + JSONObject.quote(payload) + ")", null);
     }
 
     private void refreshFcmToken() {
@@ -207,6 +246,11 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == CONTACTS_PERMISSION_REQUEST) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) sendContactsToWeb();
+            else if (webView != null) webView.evaluateJavascript("window.snichatContactsDenied && window.snichatContactsDenied()", null);
+        }
         if (requestCode == MEDIA_PERMISSION_REQUEST && pendingPermission != null) {
             boolean granted = true;
             for (int result : grantResults) if (result != PackageManager.PERMISSION_GRANTED) granted = false;
