@@ -678,7 +678,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
             byedpiBridge.close();
             byedpiBridge = null;
         }
-        if (byedpiStarted) {
+        if (byedpiStarted && !isChangingConfigurations()) {
             byedpiStarted = false;
             new Thread(MainActivity::stopByeDpiNative, "snichat-byedpi-stop").start();
         }
