@@ -259,8 +259,10 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (savedInstanceState != null) webView.restoreState(savedInstanceState);
-        else webView.loadUrl(APP_URL);
+        // Always reload the app URL when Android recreates the Activity.
+        // WebView state snapshots can restore a stale login screen and skip the
+        // page's localStorage-based automatic session verification.
+        webView.loadUrl(APP_URL);
     }
 
     @Override
