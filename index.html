@@ -802,7 +802,7 @@ let chatPhotoObserver=null;
 function fillChat(){
   const box=document.getElementById('msgs');if(!box)return;const p=view.p;sortMessages(p);
   if(chatPhotoObserver){chatPhotoObserver.disconnect();chatPhotoObserver=null}
-  box.textContent='';let lastDay='';const frag=document.createDocumentFragment(),messages=list_(p);
+  let lastDay='';const frag=document.createDocumentFragment(),messages=list_(p).filter(m=>m&&typeof m==='object');
   const loadPhoto=im=>{
     const id=im.dataset.photoId;if(!id||im.dataset.loading==='1'||im.src)return;
     if(photoUrlCache[id]){im.src=photoUrlCache[id];return}
@@ -815,7 +815,8 @@ function fillChat(){
     },{root:box,rootMargin:'300px 0px'});
   }
   messages.forEach(m=>{
-    const d=new Date(m.ts),dk=d.toDateString();
+    try{
+    const d=new Date(messageTime(m)||Date.now()),dk=d.toDateString();
     if(dk!==lastDay){lastDay=dk;const today=dk===new Date().toDateString();frag.append(el('div','day',today?'Сегодня':d.toLocaleDateString([],{day:'numeric',month:'long'})))}
     const row=el('div','message-row'+(m.from===me?' me':''));
     if(m.replyTo&&m.replyTo.text){const quote=el('div','reply-quote');quote.append(el('span','reply-label','↪ Ответ на сообщение'),el('span','reply-text',m.replyTo.text));row.append(quote)}
@@ -834,9 +835,10 @@ function fillChat(){
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
     let swipeX=0,swipeY=0,swipeActive=false;const startSwipe=e=>{swipeX=e.clientX;swipeY=e.clientY;swipeActive=true;try{row.setPointerCapture(e.pointerId)}catch(_){}};const endSwipe=e=>{if(!swipeActive)return;swipeActive=false;const dx=e.clientX-swipeX,dy=e.clientY-swipeY;if(dx< -55&&Math.abs(dx)>Math.abs(dy)*1.25){replying={id:m.id,text:m.text|| (m.photoId?'Фото':m.audioId?'Голосовое сообщение':'Сообщение')};const preview=document.querySelector('.reply-compose');const previewText=document.querySelector('.reply-compose-text');if(preview&&previewText){previewText.textContent=replying.text;preview.classList.add('on')}const inp=document.querySelector('.bar input:not([type=file])');if(inp){inp.placeholder='Сообщение';inp.focus()}}};row.addEventListener('pointerdown',startSwipe);row.addEventListener('pointerup',endSwipe);row.addEventListener('pointercancel',()=>{swipeActive=false});
     row.append(x);frag.append(row);
+    }catch(err){console.warn('Не удалось отобразить сообщение',m&&m.id,err)}
   });
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
-  box.append(frag);markRead(p);box.scrollTop=box.scrollHeight;
+  box.textContent='';box.append(frag);markRead(p);box.scrollTop=box.scrollHeight;
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!es||es.readyState===2)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
