@@ -379,11 +379,11 @@ const server=http.createServer(async(req,res)=>{
       const id=String(b.groupId||''),g=db.groups[id],action=String(b.action||'');
       if(!g||!Array.isArray(g.members)||!g.members.includes(String(b.me))){res.writeHead(404).end();return}
       if(action==='leave'){
-        if(g.owner===String(b.me)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Создатель группы не может выйти'}));return}
+        if(String(g.owner).replace(/\D/g,'')===String(b.me).replace(/\D/g,'')){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Создатель группы не может выйти'}));return}
         g.members=g.members.filter(x=>x!==String(b.me));g.updatedAt=Date.now();save();
         res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,group:g}));return;
       }
-      if(g.owner!==String(b.me)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Управлять группой может только создатель'}));return}
+      if(String(g.owner).replace(/\D/g,'')!==String(b.me).replace(/\D/g,'')){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Управлять группой может только создатель'}));return}
       if(action==='delete'){
         const mediaStores=[db.photos,db.videos,db.audios],paths={};
         for(const store of mediaStores)for(const [assetId,asset] of Object.entries(store||{})){
