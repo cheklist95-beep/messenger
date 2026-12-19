@@ -1,0 +1,76 @@
+#include <jni.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int ciadpi_main(int argc, char **argv);
+void ciadpi_request_stop(void);
+
+static pthread_t engine_thread;
+static pthread_mutex_t engine_mutex = PTHREAD_MUTEX_INITIALIZER;
+static bool engine_started = false;
+static bool engine_stopped = false;
+static int engine_port = 1080;
+
+static void *engine_main(void *unused) {
+    (void)unused;
+    char port[8];
+    snprintf(port, sizeof(port), "%d", engine_port);
+
+    char arg0[] = "snichat-ciadpi";
+    char arg1[] = "--ip";
+    char arg2[] = "127.0.0.1";
+    char arg3[] = "--port";
+    char arg5[] = "--no-udp";
+    char arg6[] = "--auto=torst";
+    char arg7[] = "--tlsrec";
+    char arg8[] = "1+s";
+    char *argv[] = {
+        arg0, arg1, arg2, arg3, port, arg5, arg6, arg7, arg8, NULL
+    };
+
+    ciadpi_main(9, argv);
+
+    pthread_mutex_lock(&engine_mutex);
+    engine_stopped = true;
+    pthread_mutex_unlock(&engine_mutex);
+    return NULL;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_messenger_cosmic_MainActivity_startByeDpiNative(
+        JNIEnv *env, jclass clazz, jint port) {
+    (void)env;
+    (void)clazz;
+    if (port < 1 || port > 65535) return JNI_FALSE;
+
+    pthread_mutex_lock(&engine_mutex);
+    if (engine_started || engine_stopped) {
+        pthread_mutex_unlock(&engine_mutex);
+        return JNI_FALSE;
+    }
+    engine_port = port;
+    engine_started = true;
+    int result = pthread_create(&engine_thread, NULL, engine_main, NULL);
+    if (result != 0) {
+        engine_started = false;
+        pthread_mutex_unlock(&engine_mutex);
+        return JNI_FALSE;
+    }
+    pthread_detach(engine_thread);
+    pthread_mutex_unlock(&engine_mutex);
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_messenger_cosmic_MainActivity_stopByeDpiNative(
+        JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    pthread_mutex_lock(&engine_mutex);
+    bool should_stop = engine_started && !engine_stopped;
+    pthread_mutex_unlock(&engine_mutex);
+    if (should_stop) ciadpi_request_stop();
+}
