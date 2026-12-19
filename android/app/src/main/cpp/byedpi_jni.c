@@ -53,10 +53,16 @@ Java_com_messenger_cosmic_MainActivity_startByeDpiNative(
 
     extern volatile sig_atomic_t ciadpi_stop_requested;
     pthread_mutex_lock(&engine_mutex);
-    while (engine_started && !engine_stopped && ciadpi_stop_requested) {
+    int wait_attempts = 0;
+    while (engine_started && !engine_stopped && ciadpi_stop_requested && wait_attempts < 100) {
         pthread_mutex_unlock(&engine_mutex);
         usleep(50000);
+        wait_attempts++;
         pthread_mutex_lock(&engine_mutex);
+    }
+    if (engine_started && !engine_stopped && ciadpi_stop_requested) {
+        pthread_mutex_unlock(&engine_mutex);
+        return JNI_FALSE;
     }
     if (engine_started && !engine_stopped) {
         jboolean already_running = engine_port == port ? JNI_TRUE : JNI_FALSE;
