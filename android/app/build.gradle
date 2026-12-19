@@ -11,6 +11,13 @@ android {
         applicationId 'com.messenger.cosmic'
         minSdk 23
         targetSdk 35
+        ndkVersion "27.2.12479018"
+
+        externalNativeBuild {
+            cmake {
+                cppFlags "-std=c++17"
+            }
+        }
         versionCode 3
         versionName '1.2.0'
     }
@@ -33,6 +40,13 @@ android {
             if (System.getenv("SNICHAT_KEYSTORE_FILE")) {
                 signingConfig signingConfigs.release
             }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file("src/main/cpp/CMakeLists.txt")
+            version "3.22.1"
         }
     }
 
