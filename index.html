@@ -315,6 +315,20 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
 .reply-quote:focus-visible{outline:2px solid #91aaff;outline-offset:2px}
 .message-row.reply-target-flash .m{animation:replyTargetFlash 1.5s ease}
 @keyframes replyTargetFlash{0%,100%{filter:none;box-shadow:0 5px 18px rgba(0,0,0,.17)}18%,58%{filter:brightness(1.45);box-shadow:0 0 0 3px rgba(145,177,255,.8),0 0 30px rgba(105,145,255,.8)}}
+
+/* GROUP COMPOSER + EMOJI PANEL LAYOUT FIX */
+.bar{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;box-sizing:border-box;padding-left:6px;padding-right:6px;overflow:hidden}
+.bar input:not([type=file]){display:block;box-sizing:border-box;min-width:0;max-width:100%;width:0;flex:1 1 0}
+.bar .attach,.bar .emo,.bar .mic{box-sizing:border-box;flex:0 0 34px;width:34px;min-width:34px}
+.bar .send{box-sizing:border-box;flex:0 0 40px;width:40px;min-width:40px;margin:0}
+.emp{box-sizing:border-box;width:100%;max-width:100%;min-width:0;flex:0 0 auto;position:relative;z-index:2;overflow-x:hidden;overflow-y:auto}
+.emp button{box-sizing:border-box;flex:0 0 42px;max-width:42px}
+@media(max-width:380px){
+ .bar{gap:3px;padding-left:4px;padding-right:4px}
+ .bar .attach,.bar .emo,.bar .mic{flex-basis:30px;width:30px;min-width:30px}
+ .bar .send{flex-basis:36px;width:36px;min-width:36px}
+}
+
 </style>
 </head>
 <body>
