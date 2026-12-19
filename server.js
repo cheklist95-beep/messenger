@@ -384,6 +384,18 @@ const server=http.createServer(async(req,res)=>{
         res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,group:g}));return;
       }
       if(g.owner!==String(b.me)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Управлять группой может только создатель'}));return}
+      if(action==='delete'){
+        const mediaStores=[db.photos,db.videos,db.audios],paths={};
+        for(const store of mediaStores)for(const [assetId,asset] of Object.entries(store||{})){
+          if(asset&&asset.groupId===id){const bucket=store===db.audios?AUDIO_BUCKET:PHOTO_BUCKET;(paths[bucket]||(paths[bucket]=[])).push(asset.path);delete store[assetId]}
+        }
+        delete db.groups[id];save();
+        if(SB&&SBK)for(const [bucket,items] of Object.entries(paths))for(let n=0;n<items.length;n+=100){
+          try{await sb('/object/'+bucket,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:items.slice(n,n+100)})})}
+          catch(e){console.log('group media cleanup deferred:',e.message)}
+        }
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true}));return;
+      }
       if(action==='rename'){
         const name=String(b.name||'').trim().slice(0,40);
         if(name.length<2){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Название должно содержать хотя бы 2 символа'}));return}
