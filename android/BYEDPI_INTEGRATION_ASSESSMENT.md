@@ -1,62 +1,48 @@
-# ByeDPI integration assessment for Snichat
+# Snichat local ByeDPI prototype
 
 Date: 2026-12-20
-Target branch: psiphon-integration-test
-Status: architecture investigation; no third-party source code copied into Snichat.
+Branch: byedpi-local-proxy-prototype
+Status: native integration implemented; latest Android build is being verified; device/network tests are still required.
 
-## Verified build state
+## Implemented in this branch
 
-The Android debug build for commit d74c07cda333e3068b798b41b90d7c7ff71804fd completed successfully:
-- GitHub Actions run: 50537983266
-- Workflow: Build Android APK
-- Job: build
-- Conclusion: success
-- Artifact: messenger-android-debug (artifact ID 17329822067)
+- Vendored the upstream ByeDPI SOCKS5 engine from https://github.com/hufrea/byedpi under its MIT license. The original LICENSE is preserved beside the source.
+- Built the engine as an Android native shared library with NDK/CMake.
+- Added a JNI wrapper that starts and stops the native engine on a background thread.
+- Bound the SOCKS5 listener to an ephemeral loopback port (127.0.0.1), not a public interface.
+- Added an original Java HTTP CONNECT-to-SOCKS5 bridge bound to loopback.
+- Routed Snichat WebView traffic through AndroidX WebView ProxyController.
+- Routed native downloads and gallery-save HTTP requests through the active local proxy on supported Android versions.
+- Removed the unused Psiphon SDK from this prototype. The GPL-3.0 ByeDPIAndroid application/service/JNI wrapper is not copied or linked.
+- No Android VpnService is used, so this design does not occupy Android's VPN slot and does not show the system VPN-consent dialog.
 
-A successful compile is not a runtime test and does not prove that any DPI restriction is bypassed.
+## Build verification
 
-## What was inspected
+- First native compile attempt failed because Android API 23 does not expose getifaddrs/freeifaddrs declarations in the same way as desktop Linux. The Android-specific interface-name branch was changed to accept numeric IPv6 scope IDs without calling those functions.
+- GitHub Actions run 50541678018 succeeded for commit a0ccba0726062c90dc1c07fb4a32d4e28dbfa3f5.
+- GitHub Actions run 50541804772 succeeded for commit 8ecd17c321d7918a4492d013056ff689f0aa54cf.
+- Latest cleanup and documented ByeDPI parameter profile are in later commits; their current CI run must complete before calling the latest APK build-verified.
+- A successful compile does not prove that the local engine starts on a physical device or bypasses a particular provider's DPI filtering.
 
-Repository: https://github.com/dovecoteescapee/ByeDPIAndroid
+## Current traffic coverage and gaps
 
-Inspected the Android VPN service, JNI bridge, native build configuration, manifest, README, and license. The upstream app combines a local ByeDPI SOCKS5 proxy with hev-socks5-tunnel and Android VpnService. Its README says it processes traffic locally and does not use a remote VPN server, encrypt traffic, or hide the public IP address. Android's system VPN permission dialog is still required for its VpnService mode.
+- WebView HTTPS requests, including login, messages, media upload, SSE/realtime, and WebSocket traffic where supported by WebView, are intended to use the local proxy.
+- Native file downloads and photo-to-gallery requests use the local proxy on Android 10+; older Android versions retain the existing direct DownloadManager path / gallery limitation.
+- Firebase Cloud Messaging is native Google Play services traffic and is not routed by WebView ProxyController. Push delivery must be tested separately and may remain unavailable if the provider blocks its endpoints.
+- Device contacts and local file selection are local Android operations and do not need proxying.
 
-## Findings about reusing the complete Android app
+## Required tests before release
 
-1. The upstream VpnService builder adds a default route for all IPv4 traffic and calls addDisallowedApplication(applicationContext.packageName). This captures traffic from other apps, not the VPN app itself.
-2. Android VpnService.Builder supports per-app allowlisting with addAllowedApplication(packageName), but this alone is not enough for Snichat. The proxy's own outbound sockets must be excluded using VpnService.protect(socket) or an equivalent native protected-socket callback. Otherwise the proxy can route its own connections back into its TUN and create a loop.
-3. The upstream Android application is GPL-3.0. Copying or integrating its Kotlin service/JNI wrapper into a distributed Snichat APK would require a full GPL compliance review and may require distributing the combined corresponding source. Do not copy the upstream Android app layer into a closed-source distribution.
+1. Confirm the latest CI build succeeds and that the APK packages the native library for supported ABIs.
+2. Install only on a test device; verify native SOCKS startup, clean shutdown, and restart after Activity recreation.
+3. Test login, session cookies, personal/group messages, SSE reconnects, and WebSocket behavior.
+4. Test photo/video/audio uploads, file downloads, and gallery saves.
+5. Test FCM token retrieval and push delivery separately.
+6. Repeat over multiple Russian mobile operators and fixed broadband networks, including Wi-Fi/mobile switching, airplane mode, app background/foreground, and process death.
+7. Do not merge to the release branch until these tests pass.
 
-## Better licensing and architecture route
+## Limits
 
-The selected engine is https://github.com/hufrea/byedpi — MIT license (its upstream LICENSE file is included beside the vendored source). The separate hev-socks5-tunnel project is not used in this prototype: ByeDPI already exposes a local SOCKS5 proxy, so an additional tun2socks/VPN layer is unnecessary.
+ByeDPI is a local DPI-desynchronization proxy, not a VPN server. It does not encrypt traffic itself, hide the public IP, or guarantee access. It can help with some DPI/SNI-based restrictions only. It cannot solve destination IP blocking, DNS poisoning/filtering, unavailable hosting, or every operator-specific blocking method. Normal HTTPS encryption remains in place between the app and its service.
 
-The implementation strategy is an original Snichat Android integration around the MIT-licensed ByeDPI engine, with its copyright/license notice preserved. Do not copy the GPL-licensed ByeDPIAndroid Kotlin service or JNI wrapper.
-
-Prototype architecture: local proxy mode, not a device-wide VPN:
-1. Build the MIT ByeDPI engine as an Android native library and bind its SOCKS5 listener to 127.0.0.1 only.
-2. Run an original local HTTP CONNECT-to-SOCKS5 bridge, also bound to 127.0.0.1.
-3. Route Snichat WebView requests through AndroidX WebView ProxyController to that local HTTP bridge.
-4. Route native file downloads and gallery-save HTTP requests through the same local bridge.
-5. Firebase Cloud Messaging remains direct/native traffic; it is not routed through the WebView proxy and needs separate verification.
-6. Stop the native engine and bridge cleanly with the activity lifecycle; if startup fails, fall back visibly rather than claiming the bypass is active.
-
-This proxy-only approach does not take over Android's VPN slot and does not require VpnService consent. It still needs runtime verification for HTTPS CONNECT, SSE, WebSocket/realtime, media uploads, downloads, and push delivery.
-
-## Integration blockers and tests
-
-The engine build and local HTTP bridge are not yet implemented. Before any merge, test:
-- Login and session cookies.
-- Personal and group messaging.
-- SSE/realtime reconnect and WebSocket traffic, if used.
-- Photo/video/audio upload and download.
-- Native download and save-to-gallery paths.
-- Push delivery (FCM separately from WebView traffic).
-- Switching Wi-Fi/mobile networks, airplane mode, app background/foreground, process death, and Android versions.
-- At least several Russian mobile operators and fixed broadband networks.
-
-The Android build that passed above contains only the existing Psiphon test integration; it is not a ByeDPI build and is not a ready-to-install VPN-free solution.
-
-## Known limitations
-
-Local DPI desynchronization can help only with certain DPI-based restrictions. It cannot guarantee access if the destination host/IP is blocked, the service itself is unavailable, or the operator uses a different blocking method. It does not encrypt traffic or hide the user's public IP. No claim of universal VPN-free availability should be made before real network tests.
+The prototype is isolated from the stable release branch and production server.
