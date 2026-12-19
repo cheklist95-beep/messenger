@@ -432,6 +432,7 @@ async function enablePush(ask){
   const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(key)});
   await api('/sub',{sub:sub.toJSON()});return 'ok';
 }
+window.snichatFcmReady=function(){if(window.SnichatNativePush&&window.SnichatNativePush.getFcmToken){enablePush(false).catch(e=>console.log('Android push registration failed:',e.message||e))}};
 async function loadProfile(p){
   const r=await api('/profile/get',{phone:p});
   if(!r.ok)throw new Error('profile unavailable');
