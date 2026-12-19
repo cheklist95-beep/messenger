@@ -820,8 +820,8 @@ function groupActions(key){
   const id=groupIdOf(key),g=groupState[id];if(!g)return;
   const ov=el('div','ov'),sh=el('div','sheet'),err=el('div','err');
   const title=el('h3','','Группа: '+g.name),count=el('div','note','Участников: '+(g.members||[]).length+'/50');
-  const list=el('div'),owner=g.owner===me;
-  (g.members||[]).forEach(p=>{const line=el('div','c');line.append(avatar(p));const info=el('div','ci');info.append(el('b','',nameOf(p)),el('div','lm',p===g.owner?'Создатель':'+ '+p));line.append(info);
+  const list=el('div'),owner=digits(g.owner)===digits(me);
+  (g.members||[]).forEach(p=>{const line=el('div','c');line.append(avatar(p));const info=el('div','ci');info.append(el('b','',nameOf(p)),el('div','lm',digits(p)===digits(g.owner)?'Создатель':'+ '+p));line.append(info);
     if(owner&&p!==me){const remove=el('button','ib','−');remove.title='Удалить участника';remove.onclick=async()=>{remove.disabled=true;try{const r=await api('/groups/manage',{groupId:id,action:'remove',phone:p});if(!r.ok)throw new Error('Не удалось удалить участника');await loadGroups();ov.remove();groupActions(key)}catch(e){err.textContent=e.message;remove.disabled=false}};line.append(remove)}list.append(line)});
   const close=el('button','btn sec','Закрыть');close.onclick=()=>ov.remove();sh.append(title,count,list);
   if(owner){
