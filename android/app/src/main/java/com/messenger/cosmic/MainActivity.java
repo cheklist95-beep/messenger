@@ -82,9 +82,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
         @JavascriptInterface public void retryConnection() {
-            runOnUiThread(() -> {
-                retryConnection();
-            });
+            runOnUiThread(() -> MainActivity.this.retryConnection());
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
             new Thread(() -> savePhotoToMediaStore(photoUrl, null, true), "snichat-photo-save").start();
@@ -521,6 +519,12 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (psiphonTunnel != null) psiphonTunnel.appResumed();
     }
 
     @Override
