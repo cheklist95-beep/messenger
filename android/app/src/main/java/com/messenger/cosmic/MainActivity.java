@@ -11,6 +11,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.content.ContentValues;
+import android.provider.MediaStore;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import android.provider.ContactsContract;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -57,6 +63,64 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getFcmToken() {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
+        @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
+            new Thread(() -> savePhotoToMediaStore(photoUrl), "snichat-photo-save").start();
+        }
+    }
+
+    private void savePhotoToMediaStore(String photoUrl) {
+        Uri itemUri = null;
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                showPhotoSaveResult(false, "Для сохранения в галерею требуется Android 10 или новее");
+                return;
+            }
+            URL parsed = new URL(photoUrl);
+            String host = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase();
+            if (!"https".equalsIgnoreCase(parsed.getProtocol()) || !host.endsWith(".supabase.co")) {
+                throw new IllegalArgumentException("Недопустимый адрес фотографии");
+            }
+            HttpURLConnection connection = (HttpURLConnection) parsed.openConnection();
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(30000);
+            connection.setInstanceFollowRedirects(true);
+            connection.connect();
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new Exception("Не удалось скачать фотографию (" + status + ")");
+            String mime = connection.getContentType();
+            if (mime == null || !mime.toLowerCase().startsWith("image/")) mime = "image/jpeg";
+            String ext = mime.toLowerCase().contains("png") ? ".png" :
+                    mime.toLowerCase().contains("webp") ? ".webp" :
+                    mime.toLowerCase().contains("gif") ? ".gif" : ".jpg";
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, "snichat_" + System.currentTimeMillis() + ext);
+            values.put(MediaStore.Images.Media.MIME_TYPE, mime);
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Snichat");
+            values.put(MediaStore.Images.Media.IS_PENDING, 1);
+            itemUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (itemUri == null) throw new Exception("Не удалось создать файл в галерее");
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = getContentResolver().openOutputStream(itemUri)) {
+                if (out == null) throw new Exception("Не удалось записать фотографию");
+                byte[] buffer = new byte[16384];
+                int n;
+                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                out.flush();
+            } finally {
+                connection.disconnect();
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Images.Media.IS_PENDING, 0);
+            getContentResolver().update(itemUri, done, null, null);
+            showPhotoSaveResult(true, "Фото сохранено в галерею → Snichat");
+        } catch (Exception e) {
+            if (itemUri != null) getContentResolver().delete(itemUri, null, null);
+            showPhotoSaveResult(false, "Не удалось сохранить фото: " + e.getMessage());
+        }
+    }
+
+    private void showPhotoSaveResult(boolean success, String message) {
+        runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
     }
 
     private void sendContactsToWeb() {
