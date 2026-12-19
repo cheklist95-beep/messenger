@@ -33,6 +33,9 @@ import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.SslErrorHandler;
+import android.net.http.SslError;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -62,6 +65,11 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String getFcmToken() {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
+        }
+        @JavascriptInterface public void retryConnection() {
+            runOnUiThread(() -> {
+                if (webView != null) webView.loadUrl(APP_URL);
+            });
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
             new Thread(() -> savePhotoToMediaStore(photoUrl, null, true), "snichat-photo-save").start();
@@ -187,6 +195,20 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void showConnectionError(String details) {
+        if (webView == null || isFinishing()) return;
+        String safeDetails = details == null ? "Сервер не ответил." : details.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        String html = "<!doctype html><html lang='ru'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                "<body style='margin:0;background:#080d20;color:#fff;font-family:Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center'>" +
+                "<main style='padding:28px;max-width:420px'><div style='font-size:42px;margin-bottom:18px'>☁</div>" +
+                "<h2 style='margin:0 0 12px'>Не удалось открыть Snichat</h2>" +
+                "<p style='color:#aab5d0;line-height:1.5'>Проверьте подключение к интернету. Если сервер недоступен в вашей сети, может потребоваться другой адрес сервера.</p>" +
+                "<p style='font-size:12px;color:#7785a8'>" + safeDetails + "</p>" +
+                "<button onclick='SnichatNativePush.retryConnection()' style='margin-top:16px;border:0;border-radius:12px;padding:14px 28px;background:#4f7cff;color:white;font-size:16px;font-weight:bold'>Повторить</button>" +
+                "</main></body></html>";
+        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -241,6 +263,37 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request.isForMainFrame()) {
+                    String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
+                    showConnectionError(description);
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                super.onReceivedError(view, errorCode, description, failingUrl);
+                if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
+                    showConnectionError(description);
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                super.onReceivedHttpError(view, request, response);
+                if (request.isForMainFrame()) {
+                    showConnectionError("Ошибка сервера: HTTP " + response.getStatusCode());
+                }
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.cancel();
+                showConnectionError("Не удалось проверить защищённое соединение.");
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
