@@ -833,7 +833,7 @@ applyTheme();
 (function(){const x=ls('me'),n=ls('nm'),saved=ls('tok');if(x&&n&&saved&&ls('auto')==='1'){
   fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,tok:saved})})
     .then(r=>{if(r.ok){enter(x,n);return}ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');})
-    .catch(()=>login('Нет связи с сервером. Проверьте интернет и войдите снова.'));
+    .catch(()=>{app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub','Нет связи с сервером. Сохранённый вход не удалён.'),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)});
 }else login()})();
 </script>
 </body>
