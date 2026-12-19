@@ -874,7 +874,7 @@ async function openPhotoViewer(id){
   try{
     let url=photoUrlCache[id];
     if(!url){const r=await api('/photos/url',{id});if(!r.ok)throw new Error('Не удалось открыть фотографию');const d=await r.json();url=d.url;photoUrlCache[id]=url}
-    im.src=url;note.remove();save.href=url;save.hidden=false;
+    im.src=url;note.remove();save.href=url+(url.includes('?')?'&':'?')+'download=snichat-photo.jpg';save.hidden=false;
   }catch(e){note.textContent='Не удалось загрузить фотографию'}
 }
 function fillChat(){
