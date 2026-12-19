@@ -49,6 +49,11 @@ volatile sig_atomic_t server_fd = -1;
 int res_fds[RFD_COUNT];
 volatile sig_atomic_t ciadpi_stop_requested = 0;
 
+void ciadpi_reset_listener(void) {
+    server_fd = -1;
+    ciadpi_stop_requested = 0;
+}
+
 void ciadpi_request_stop(void) {
     ciadpi_stop_requested = 1;
     if (server_fd >= 0) shutdown((int)server_fd, SHUT_RDWR);
@@ -1103,6 +1108,7 @@ int start_event_loop(int srvfd)
     
     LOG(LOG_S, "exit\n");
     destroy_pool(pool);
+    server_fd = -1;
     return 0;
 }
 
