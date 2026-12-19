@@ -263,7 +263,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
  .login,.ov,.sheet,.m{animation:none!important}
 }
 
- .message-row{display:flex;flex-direction:column;align-self:flex-start;align-items:flex-start;gap:3px;max-width:80%;min-width:0}.message-row.me{align-self:flex-end;align-items:flex-end}.message-row .m{max-width:100%;width:fit-content}.reply-action{float:right;border:0;background:transparent;color:var(--muted);font-size:18px;padding:2px 6px;cursor:pointer}.reply-quote{display:flex;flex-direction:column;gap:2px;max-width:100%;padding:5px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:12px;opacity:.92;overflow:hidden}.reply-label{font-weight:700;color:var(--acc)}.reply-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.replying{grid-column:1/-1;padding:7px 12px;border-left:3px solid var(--acc);color:var(--fg);font-size:13px;cursor:pointer}
+ .message-row{display:flex;flex-direction:column;align-self:flex-start;align-items:flex-start;gap:3px;max-width:80%;min-width:0}.message-row.me{align-self:flex-end;align-items:flex-end}.message-row .m{max-width:100%;width:fit-content}.reply-action{float:right;border:0;background:transparent;color:var(--muted);font-size:18px;padding:2px 6px;cursor:pointer}.reply-quote{display:flex;flex-direction:column;gap:2px;max-width:100%;padding:5px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:12px;opacity:.92;overflow:hidden}.reply-label{font-weight:700;color:var(--acc)}.reply-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 </style>
 </head>
 <body>
@@ -790,7 +790,7 @@ function openChat(p){
   emo.onclick=()=>emp.classList.toggle('on');
   bar.append(attach,photoFile,emo,inp,mic,sb);
   app.append(hd,box,emp,bar);
-  const send=()=>{const v=inp.value.trim();if(!v)return;inp.value='';sendMsg(p,v.slice(0,1000));const banner=document.querySelector('.replying');if(banner)banner.remove();inp.focus()};
+  const send=()=>{const v=inp.value.trim();if(!v)return;inp.value='';sendMsg(p,v.slice(0,1000));inp.focus()};
   sb.onclick=send;inp.onkeydown=e=>{if(e.key==='Enter')send()};
   fillChat();trySend(p);setStatus();updPL();
 }
@@ -828,7 +828,7 @@ function fillChat(){
       x.append(im);
     }else x.append(document.createTextNode(m.text||''));
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
-    {const rb=el('button','reply-action','↩');rb.type='button';rb.title='Ответить';rb.onclick=()=>{replying={id:m.id,text:m.text|| (m.photoId?'Фото':'Голосовое сообщение')};let banner=document.querySelector('.replying');if(!banner){banner=el('div','replying');banner.onclick=()=>{replying=null;banner.remove()};document.querySelector('.bar').prepend(banner)}banner.textContent='Ответ: '+replying.text+'  ×';const inp=document.querySelector('.bar input');if(inp)inp.focus()};x.append(rb)}
+    {const rb=el('button','reply-action','↩');rb.type='button';rb.title='Ответить';rb.onclick=()=>{replying={id:m.id,text:m.text|| (m.photoId?'Фото':'Голосовое сообщение')};const inp=document.querySelector('.bar input');if(inp)inp.focus()};x.append(rb)}
     row.append(x);frag.append(row);
   });
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
