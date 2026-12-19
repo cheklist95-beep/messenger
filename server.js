@@ -2,7 +2,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),webpush=require
 const DB=process.env.DATA||'data.json',UP=process.env.UPSTASH_URL,UT=process.env.UPSTASH_TOKEN;
 // PHOTO_STORAGE_V1: private Supabase Storage; the secret key stays on this server.
 const SB=String(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY,PHOTO_BUCKET='chat-photos',AUDIO_BUCKET='chat-photos';
-let db={users:{},subs:{},inbox:{},presence:{},photos:{}},timer=null,dirty=false,flushing=null,vapidKeys=null;
+let db={users:{},subs:{},inbox:{},presence:{},photos:{},videos:{}},timer=null,dirty=false,flushing=null,vapidKeys=null;
 const rate=new Map();
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
 const passwordHash=(p,s)=>new Promise((resolve,reject)=>crypto.scrypt(p,s,64,(e,k)=>e?reject(e):resolve(k.toString('hex'))));
@@ -24,6 +24,16 @@ async function cleanupPhotos(){
     try{await sb('/object/'+PHOTO_BUCKET,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:batch.map(p=>p.path)})});
       batch.forEach(p=>delete db.photos[p.id]);save();
     }catch(e){console.log('photo cleanup deferred:',e.message);break}
+  }
+}
+
+async function cleanupVideos(){
+  if(!SB||!SBK)return;
+  const now=Date.now(),expired=Object.values(db.videos||{}).filter(v=>v&&v.expiresAt&&v.expiresAt<=now&&v.path);
+  for(let i=0;i<expired.length;i+=100){
+    const batch=expired.slice(i,i+100);
+    try{await sb('/object/'+PHOTO_BUCKET,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:batch.map(v=>v.path)})});batch.forEach(v=>delete db.videos[v.id]);save()}
+    catch(e){console.log('video cleanup deferred:',e.message);break}
   }
 }
 async function cleanupAudios(){
@@ -53,12 +63,12 @@ async function boot(){
   if((process.env.RENDER==='true'||process.env.RENDER_SERVICE_ID)&&!UP)throw new Error('На Render требуется постоянная база Upstash: задайте UPSTASH_URL и UPSTASH_TOKEN');
   if(UP){const v=await up(['GET','mmdb']);if(v)db=JSON.parse(v)}
   else{try{db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}}
-  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};db.fcmTokens=db.fcmTokens||{};
+  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};db.videos=db.videos||{};db.fcmTokens=db.fcmTokens||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
   vapidKeys=(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)?{publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE}:((db.vapid&&db.vapid.publicKey&&db.vapid.privateKey)?{publicKey:db.vapid.publicKey,privateKey:db.vapid.privateKey}:webpush.generateVAPIDKeys());
   db.vapid={publicKey:vapidKeys.publicKey};
   webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',vapidKeys.publicKey,vapidKeys.privateKey);
-  await flush();if(SB&&SBK){await cleanupPhotos().catch(e=>console.log('photo cleanup at boot:',e.message));await cleanupAudios().catch(e=>console.log('audio cleanup at boot:',e.message));setInterval(()=>{cleanupPhotos().catch(e=>console.log('photo cleanup:',e.message));cleanupAudios().catch(e=>console.log('audio cleanup:',e.message))},30*60*1000)}server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
+  await flush();if(SB&&SBK){await cleanupPhotos().catch(e=>console.log('photo cleanup at boot:',e.message));await cleanupAudios().catch(e=>console.log('audio cleanup at boot:',e.message));await cleanupVideos().catch(e=>console.log('video cleanup at boot:',e.message));setInterval(()=>{cleanupPhotos().catch(e=>console.log('photo cleanup:',e.message));cleanupAudios().catch(e=>console.log('audio cleanup:',e.message));cleanupVideos().catch(e=>console.log('video cleanup:',e.message))},30*60*1000)}server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
 }
 
 const zlib=require('zlib');
@@ -230,6 +240,36 @@ const server=http.createServer(async(req,res)=>{
       try{const signed=await sb('/object/sign/'+AUDIO_BUCKET+'/'+a.path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})});const raw=String(signed.signedURL||signed.signedUrl||''),url=/^https?:\/\//i.test(raw)?raw:SB+'/storage/v1'+(raw.startsWith('/')?raw:'/'+raw);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({url}));return}
       catch(e){res.writeHead(502).end();console.log('audio url:',e.message);return}
     }
+
+    if(u.pathname==='/videos/prepare'){
+      if(!SB||!SBK){res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Хранилище видео пока не настроено'}));return}
+      const to=String(b.to||''),retention=['week','day'].includes(b.retention)?b.retention:'day',mime=String(b.mime||''),size=Number(b.size)||0;
+      if(!validPhone(to)||to===String(b.me)||!Object.prototype.hasOwnProperty.call(db.users,to)){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Контакт не найден'}));return}
+      if((db.blocks[b.me]&&db.blocks[b.me][to])||(db.blocks[to]&&db.blocks[to][b.me])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить видео этому контакту'}));return}
+      if(!/^video\/(mp4|webm|quicktime|3gpp|x-m4v)$/i.test(mime)||size<1||size>50*1024*1024){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Поддерживаются MP4, WEBM, MOV и 3GP до 50 МБ'}));return}
+      const ext={'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','video/3gpp':'3gp','video/x-m4v':'m4v'}[mime],id=crypto.randomUUID(),now=Date.now(),ck=chatKey(b.me,to),path=ck+'/videos/'+id+'.'+ext;
+      try{
+        const signed=await sb('/object/upload/sign/'+PHOTO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+        let uploadUrl=String(signed.url||'');if(!uploadUrl)throw new Error('Supabase не вернул адрес загрузки');
+        if(!/^https?:\/\//i.test(uploadUrl))uploadUrl=SB+'/storage/v1'+(uploadUrl.startsWith('/')?uploadUrl:'/'+uploadUrl);
+        if(signed.token&&!uploadUrl.includes('token='))uploadUrl+=(uploadUrl.includes('?')?'&':'?')+'token='+encodeURIComponent(signed.token);
+        db.videos[id]={id,path,chat:ck,from:String(b.me),to,retention,mime,size,createdAt:now,expiresAt:now+(retention==='week'?7:1)*86400000,uploaded:false};save();
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({id,uploadUrl,expiresAt:db.videos[id].expiresAt}));return;
+      }catch(e){res.writeHead(502,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Не удалось подготовить загрузку видео'}));console.log('video prepare:',e.message);return}
+    }
+    if(u.pathname==='/videos/complete'){
+      const id=String(b.id||''),v=db.videos[id];if(!v||v.from!==String(b.me)){res.writeHead(404).end();return}
+      v.uploaded=true;v.uploadedAt=Date.now();save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,id}));return;
+    }
+    if(u.pathname==='/videos/url'){
+      const id=String(b.id||''),v=db.videos[id],who=String(b.me);
+      if(!v||!v.uploaded||v.expiresAt<=Date.now()||![v.from,v.to].includes(who)){res.writeHead(404).end();return}
+      try{
+        const signed=await sb('/object/sign/'+PHOTO_BUCKET+'/'+v.path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})});
+        const raw=String(signed.signedURL||signed.signedUrl||''),url=/^https?:\/\//i.test(raw)?raw:SB+'/storage/v1'+(raw.startsWith('/')?raw:'/'+raw);
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({url}));return;
+      }catch(e){res.writeHead(502).end();console.log('video url:',e.message);return}
+    }
     if(u.pathname==='/photos/prepare'){
       if(!SB||!SBK){res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Хранилище фотографий пока не настроено'}));return}
       const to=String(b.to||''),retention=['permanent','week','day'].includes(b.retention)?b.retention:'day';
@@ -321,12 +361,13 @@ const server=http.createServer(async(req,res)=>{
     }
     if(u.pathname==='/send'){
       const to=String(b.to||''),from=String(b.me||'');
-      if(!validPhone(to)||(!b.photoId&&!b.audioId&&typeof b.text!=='string')||!b.id){res.writeHead(400).end();return}
+      if(!validPhone(to)||(!b.photoId&&!b.audioId&&!b.videoId&&typeof b.text!=='string')||!b.id){res.writeHead(400).end();return}
       if(b.photoId){const ph=db.photos[String(b.photoId)];if(!ph||!ph.uploaded||ph.chat!==chatKey(from,to)||ph.expiresAt&&ph.expiresAt<=Date.now()||![ph.from,ph.to].includes(from)){res.writeHead(400).end();return}}
       if(b.audioId){const au=db.audios[String(b.audioId)];if(!au||!au.uploaded||au.chat!==chatKey(from,to)||au.expiresAt<=Date.now()||![au.from,au.to].includes(from)){res.writeHead(400).end();return}}
+      if(b.videoId){const v=db.videos[String(b.videoId)];if(!v||!v.uploaded||v.chat!==chatKey(from,to)||v.expiresAt<=Date.now()||![v.from,v.to].includes(from)){res.writeHead(400).end();return}}
       db.blocks=db.blocks||{};
       if((db.blocks[from]&&db.blocks[from][to])||(db.blocks[to]&&db.blocks[to][from])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить сообщение этому контакту'}));return}
-      lastMessageTs=Math.max(Date.now(),lastMessageTs+1);const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,audioId:b.audioId?String(b.audioId):null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,ts:lastMessageTs};
+      lastMessageTs=Math.max(Date.now(),lastMessageTs+1);const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,audioId:b.audioId?String(b.audioId):null,videoId:b.videoId?String(b.videoId):null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,ts:lastMessageTs};
       const box=db.inbox[to]=db.inbox[to]||[];
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
         (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}

@@ -449,7 +449,7 @@ const inflight={};let es=null,esTimer=null;
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
-  try{const r=await api('/send',{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,ts:m.ts});
+  try{const r=await api('/send',{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,videoId:m.videoId||undefined,ts:m.ts});
     if(r.ok){const d=await r.json().catch(()=>({}));if(d.ts)m.ts=Number(d.ts)||m.ts;sortMessages(p);if(m.st==='pending')m.st='sent';save();refresh(p)}
     else if(r.status===403){m.st='blocked';save();refresh(p)}
   }catch(_){}finally{delete inflight[m.id]}
@@ -461,16 +461,16 @@ function startRelay(){
     cur.addEventListener('d',ev=>{try{const d=JSON.parse(ev.data);const m=list_(String(d.phone)).find(x=>x.id===d.id);if(m&&m.st!=='read'){m.st='delivered';save();refresh(String(d.phone))}}catch(_){}});
     cur.addEventListener('r',ev=>{try{const d=JSON.parse(ev.data);(d.ids||[]).forEach(id=>{const m=list_(String(d.phone)).find(x=>x.id===id);if(m)m.st='read'});save();refresh(String(d.phone))}catch(_){}});
     cur.onopen=()=>{if(es===cur){status='онлайн';setStatus();flushAll()}};
-    cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}catch(_){}});
+    cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo,d.videoId);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}catch(_){}});
     cur.onerror=()=>{if(es===cur){status='нет связи с сервером, переподключение...';setStatus();try{cur.close()}catch(_){}esTimer=setTimeout(startRelay,4000)}};
   }catch(_){esTimer=setTimeout(startRelay,8000)}
 }
-function ingest(p,id,text,ts,name,photoId,audioId,replyTo){
+function ingest(p,id,text,ts,name,photoId,audioId,replyTo,videoId){
   const l=list_(p),existing=l.find(m=>m.id===String(id));if(existing){if(ts)existing.ts=Number(ts);if(replyTo)existing.replyTo=replyTo;sortMessages(p);save();return}
-  l.push({id:String(id),from:p,text:String(text||'').slice(0,4000),photoId:photoId||null,audioId:audioId||null,replyTo:replyTo||null,ts:+ts||Date.now(),st:'in'});
+  l.push({id:String(id),from:p,text:String(text||'').slice(0,4000),photoId:photoId||null,audioId:audioId||null,videoId:videoId||null,replyTo:replyTo||null,ts:+ts||Date.now(),st:'in'});
   sortMessages(p);
   if(!st.contacts[p])st.contacts[p]=String(name||('+'+p)).slice(0,30);
-  save();notify(p,photoId?'📷 Фото':audioId?'🎤 Голосовое сообщение':text);
+  save();notify(p,photoId?'📷 Фото':audioId?'🎤 Голосовое сообщение':videoId?'🎬 Видео':text);
 }
 const b64=s=>{const p='='.repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
 let swRegPromise=null;
@@ -794,6 +794,29 @@ function photoRetentionSheet(p,file){
   close.onclick=()=>ov.remove();sh.append(title,quotaLine,statusLine,choices,close);
   ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
 }
+
+function videoRetentionSheet(p,file){
+  const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
+  const title=el('h3','','Отправить видео');
+  const statusLine=el('div','note','Выберите срок хранения видео в этом чате.');
+  const info=el('div','note','Видео будет доступно 24 часа или 7 дней, затем автоматически удалится из хранилища.');
+  const choices=el('div','seg'),close=el('button','btn sec','Отмена');
+  const send=async retention=>{
+    choices.querySelectorAll('button').forEach(b=>b.disabled=true);statusLine.textContent='Загружаем видео…';
+    try{
+      const prep=await api('/videos/prepare',{to:p,retention,mime:file.type,size:file.size}),pd=await prep.json().catch(()=>({}));
+      if(!prep.ok)throw new Error(pd.error||'Не удалось подготовить видео');
+      const up=await fetch(pd.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type,'cache-control':'3600'},body:file});
+      if(!up.ok)throw new Error('Supabase не принял видео ('+up.status+')');
+      const done=await api('/videos/complete',{id:pd.id});if(!done.ok)throw new Error('Не удалось завершить загрузку видео');
+      const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text:'',videoId:pd.id,ts:Date.now(),st:'pending'};
+      list_(p).push(m);save();refresh(p);trySend(p,m);ov.remove();
+    }catch(e){statusLine.textContent=e.message||'Ошибка загрузки';choices.querySelectorAll('button').forEach(b=>b.disabled=false)}
+  };
+  [['24 часа','day'],['7 дней','week']].forEach(([label,value])=>{const b=el('button','btn sec',label);b.onclick=()=>send(value);choices.append(b)});
+  close.onclick=()=>ov.remove();sh.append(title,info,statusLine,choices,close);
+  ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
+}
 async function sendVoiceBlob(p,blob,mime,button){
   try{
     if(blob.size>15*1024*1024)throw new Error('Запись слишком большая (максимум 15 МБ)');
@@ -818,7 +841,7 @@ function openChat(p){
   replying=null;
   const inp=el('input');inp.placeholder=st.blocked&&st.blocked[p]?'Собеседник заблокирован':'Сообщение';inp.autocomplete='off';const sb=el('button','send','➤');
   if(st.blocked&&st.blocked[p]){inp.disabled=true;sb.disabled=true;mic.disabled=true;}
-  const attach=el('button','attach','＋');attach.type='button';attach.title='Отправить фотографию';
+  const attach=el('button','attach','＋');attach.type='button';attach.title='Отправить фото или видео';
   const mic=el('button','mic','🎤');mic.type='button';mic.title='Записать голосовое сообщение (24 часа)';
   let recorder=null,recordStream=null,chunks=[];
   mic.onclick=async()=>{
@@ -835,9 +858,9 @@ function openChat(p){
     }catch(e){if(recordStream)recordStream.getTracks().forEach(t=>t.stop());recordStream=null;recorder=null;alert('Разрешите доступ к микрофону для записи')}
   };
 
-  const photoFile=el('input');photoFile.type='file';photoFile.accept='image/jpeg,image/png,image/webp,image/gif';photoFile.style.display='none';
+  const photoFile=el('input');photoFile.type='file';photoFile.accept='image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/3gpp,video/x-m4v';photoFile.style.display='none';
   attach.onclick=()=>photoFile.click();
-  photoFile.onchange=()=>{const f=photoFile.files&&photoFile.files[0];if(f)photoRetentionSheet(p,f);photoFile.value=''};
+  photoFile.onchange=()=>{const f=photoFile.files&&photoFile.files[0];if(f){if(f.type.startsWith('image/'))photoRetentionSheet(p,f);else if(f.type.startsWith('video/'))videoRetentionSheet(p,f);else alert('Выберите фото или видео')}photoFile.value=''};
   const emo=el('button','emo','😊'),emp=el('div','emp');
   EMOJIS.forEach(x=>{const b=el('button','',x);b.onclick=()=>{inp.value+=x;inp.focus()};emp.append(b)});
   emo.onclick=()=>emp.classList.toggle('on');
@@ -933,6 +956,10 @@ function fillChat(){
       const player=el('audio','voice');player.controls=true;player.preload='none';player.src='';
       let audioLoading=false;player.addEventListener('play',async()=>{if(player.src||audioLoading)return;audioLoading=true;try{const r=await api('/audio/url',{id:m.audioId});if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url;await player.play()}catch(_){player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')}finally{audioLoading=false}},{once:true});
       x.append(player);
+    }else if(m.videoId){
+      const player=el('video','video-message');player.controls=true;player.preload='metadata';player.playsInline=true;player.style.cssText='display:block;width:min(65vw,320px);max-height:420px;border-radius:12px;margin:3px 0 5px;background:#000';
+      api('/videos/url',{id:m.videoId}).then(async r=>{if(!r.ok)throw new Error('Видео недоступно');const d=await r.json();if(player.isConnected)player.src=d.url}).catch(()=>{player.setAttribute('aria-label','Видео больше недоступно')});
+      x.append(player);
     }else if(m.photoId){
       const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.dataset.photoId=m.photoId;im.dataset.autoSave=m.from!==me?'1':'0';im.style.cursor='zoom-in';im.title='Открыть фотографию';im.addEventListener('click',()=>openPhotoViewer(m.photoId));
       if(photoUrlCache[m.photoId]){im.src=photoUrlCache[m.photoId];if(m.from!==me)autoSaveIncomingPhoto(m.photoId,photoUrlCache[m.photoId])}
@@ -949,7 +976,7 @@ function fillChat(){
       if(held)return;
       held=true;
       clearHold();
-      const chosenText=String(m.text|| (m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':'Сообщение')).slice(0,180);
+      const chosenText=String(m.text|| (m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':m.videoId?'🎬 Видео':'Сообщение')).slice(0,180);
       replying={id:String(m.id||''),text:chosenText};
       box.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));
       row.classList.add('reply-selected');
