@@ -263,7 +263,19 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
  .login,.ov,.sheet,.m{animation:none!important}
 }
 
- .message-actions{margin-left:6px;border:0;background:transparent;color:inherit;opacity:.7;font-size:18px;padding:0 3px;cursor:pointer}.message-edited{display:block;font-size:10px;opacity:.65}.message-deleted{font-style:italic;opacity:.7}
+ .message-menu-overlay{position:fixed;inset:0;z-index:12000;background:rgba(0,0,0,.58);display:flex;align-items:flex-end;justify-content:center;padding:14px 12px calc(14px + env(safe-area-inset-bottom,0px))}
+.message-menu-panel,.message-edit-panel{width:100%;max-width:480px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:20px;padding:12px;box-shadow:0 18px 55px rgba(0,0,0,.35);animation:up .18s ease}
+.message-menu-heading{display:block;padding:9px 10px 12px;font-size:15px;font-weight:700}
+.message-menu-item{width:100%;min-height:46px;padding:11px 13px;border-radius:12px;text-align:left;background:transparent;color:var(--fg);font-size:15px}
+.message-menu-item:active{background:var(--line)}
+.message-menu-danger{color:#e5484d}
+.message-menu-primary{background:var(--grad);color:#fff;text-align:center}
+.message-edit-input{display:block;width:100%;min-height:100px;resize:vertical;box-sizing:border-box;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:inherit;outline:none}
+.message-edit-input:focus{border-color:var(--acc)}
+.message-edit-controls{display:flex;gap:8px;margin-top:12px}
+.message-edit-controls .message-menu-item{flex:1;text-align:center}
+.message-menu-copy{padding:0 10px 8px;color:var(--mut);font-size:14px;line-height:1.45}
+.message-actions{margin-left:6px;border:0;background:transparent;color:inherit;opacity:.7;font-size:18px;padding:0 3px;cursor:pointer}.message-edited{display:block;font-size:10px;opacity:.65}.message-deleted{font-style:italic;opacity:.7}
 .message-row{display:flex;flex-direction:column;align-self:flex-start;align-items:flex-start;gap:3px;max-width:80%;min-width:0}.message-row.me{align-self:flex-end;align-items:flex-end}.message-row .m{max-width:100%;width:fit-content}.message-row{touch-action:pan-y}.message-row .m{user-select:none;-webkit-user-select:none}
 .message-row.reply-selected .m{border-color:rgba(143,190,255,.95);box-shadow:0 0 0 2px rgba(111,157,255,.38),0 0 22px rgba(105,145,255,.72),0 0 42px rgba(137,100,255,.30);filter:brightness(1.18);transform:scale(1.012)}
 .reply-preview{display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(12,19,42,.97);border-top:1px solid rgba(143,169,235,.19);box-shadow:0 -5px 18px rgba(0,0,0,.12)}
@@ -1054,7 +1066,36 @@ function fillChat(){
     if(m.from===me&&!m.deleted&&!m.photoId&&!m.videoId&&!m.audioId){
       const actions=el('button','message-actions','⋯');actions.type='button';actions.title='Действия с сообщением';
       actions.addEventListener('pointerdown',ev=>{ev.stopPropagation();clearTimeout(holdTimer)});
-      actions.onclick=ev=>{ev.stopPropagation();const choice=prompt('Введите 1 — изменить сообщение, 2 — удалить у всех');if(choice==='1'){const value=prompt('Новый текст сообщения',m.text||'');if(value&&value.trim())api('/message/edit',isGroup(p)?{groupId:groupIdOf(p),id:m.id,text:value.trim()}:{to:p,id:m.id,text:value.trim()}).then(async r=>{if(!r.ok){const d=await r.json().catch(()=>({}));alert(d.error||'Не удалось изменить сообщение');return}m.text=value.trim();m.edited=true;save();refresh(p)}).catch(()=>alert('Нет связи с сервером'))}else if(choice==='2'&&confirm('Удалить сообщение у всех участников?'))api('/message/delete',isGroup(p)?{groupId:groupIdOf(p),id:m.id}:{to:p,id:m.id}).then(async r=>{if(!r.ok){const d=await r.json().catch(()=>({}));alert(d.error||'Не удалось удалить сообщение');return}m.deleted=true;m.text='';save();refresh(p)}).catch(()=>alert('Нет связи с сервером'))};
+      actions.onclick=ev=>{
+        ev.stopPropagation();
+        const ov=el('div','message-menu-overlay'),panel=el('div','message-menu-panel');
+        const closeMenu=()=>ov.remove();
+        const heading=el('div','message-menu-heading','Действия с сообщением');
+        const makeAction=(label,cls,fn)=>{const b=el('button','message-menu-item'+(cls?' '+cls:''),label);b.type='button';b.onclick=fn;panel.append(b)};
+        makeAction('Ответить','',()=>{closeMenu();selectForReply()});
+        makeAction('Изменить сообщение','',()=>{
+          closeMenu();
+          const editOv=el('div','message-menu-overlay'),editPanel=el('div','message-edit-panel');
+          const title=el('b','message-menu-heading','Изменить сообщение');
+          const field=el('textarea','message-edit-input');field.value=m.text||'';field.maxLength=1000;field.rows=4;
+          const controls=el('div','message-edit-controls');
+          const cancel=el('button','message-menu-item','Отмена');cancel.type='button';cancel.onclick=()=>editOv.remove();
+          const submit=el('button','message-menu-item message-menu-primary','Сохранить');submit.type='button';
+          submit.onclick=async()=>{const value=field.value.trim();if(!value)return;submit.disabled=true;try{const r=await api('/message/edit',isGroup(p)?{groupId:groupIdOf(p),id:m.id,text:value}:{to:p,id:m.id,text:value});if(!r.ok){const d=await r.json().catch(()=>({}));alert(d.error||'Не удалось изменить сообщение');submit.disabled=false;return}m.text=value;m.edited=true;save();editOv.remove();refresh(p)}catch(_){alert('Нет связи с сервером');submit.disabled=false}};
+          controls.append(cancel,submit);editPanel.append(title,field,controls);editOv.append(editPanel);app.append(editOv);field.focus();
+        });
+        makeAction('Удалить у всех','message-menu-danger',async()=>{
+          closeMenu();
+          const confirmOv=el('div','message-menu-overlay'),confirmPanel=el('div','message-edit-panel');
+          confirmPanel.append(el('b','message-menu-heading','Удалить сообщение?'),el('p','message-menu-copy','Сообщение будет удалено у всех участников этой переписки.'));
+          const controls=el('div','message-edit-controls'),cancel=el('button','message-menu-item','Отмена'),remove=el('button','message-menu-item message-menu-danger','Удалить');
+          cancel.type='button';remove.type='button';cancel.onclick=()=>confirmOv.remove();
+          remove.onclick=async()=>{remove.disabled=true;try{const r=await api('/message/delete',isGroup(p)?{groupId:groupIdOf(p),id:m.id}:{to:p,id:m.id});if(!r.ok){const d=await r.json().catch(()=>({}));alert(d.error||'Не удалось удалить сообщение');remove.disabled=false;return}m.deleted=true;m.text='';save();confirmOv.remove();refresh(p)}catch(_){alert('Нет связи с сервером');remove.disabled=false}};
+          controls.append(cancel,remove);confirmPanel.append(controls);confirmOv.append(confirmPanel);app.append(confirmOv);
+        });
+        makeAction('Отмена','',closeMenu);
+        panel.prepend(heading);ov.append(panel);ov.addEventListener('click',e=>{if(e.target===ov)closeMenu()});app.append(ov);
+      };
       x.append(actions);
     }
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
