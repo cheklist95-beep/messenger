@@ -389,7 +389,7 @@ const tok=()=>ls('tok')||'';
 const photoUrlCache={};
 let authExpired=false;
 function expireAuth(){if(authExpired)return;authExpired=true;me='';ls('tok',null);ls('auto','0');login('Сессия завершилась. Войдите снова по номеру и паролю.');}
-const api=(p,b)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({me,tok:tok()},b))}).then(r=>{if(r.status===403&&me)expireAuth();return r});
+const api=(p,b)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({me,tok:tok()},b))}).then(async r=>{if(r.status===403&&me){let invalid=false;try{const d=await r.clone().json();invalid=d&&d.error==='Сессия недействительна'}catch(_){}if(invalid)expireAuth()}return r});
 const inflight={};let es=null,esTimer=null;
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
