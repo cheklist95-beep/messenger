@@ -452,7 +452,7 @@ const inflight={};let es=null,esTimer=null;
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
-  try{const r=await api(isGroup(p)?'/groups/send':'/send',isGroup(p)?{groupId:groupIdOf(p),name:myName,id:m.id,text:m.text}:{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,videoId:m.videoId||undefined,ts:m.ts});
+  try{const r=await api(isGroup(p)?'/groups/send':'/send',isGroup(p)?{groupId:groupIdOf(p),name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined}:{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,videoId:m.videoId||undefined,ts:m.ts});
     if(r.ok){const d=await r.json().catch(()=>({}));if(d.ts)m.ts=Number(d.ts)||m.ts;sortMessages(p);if(m.st==='pending')m.st='sent';save();refresh(p)}
     else if(r.status===403){m.st='blocked';save();refresh(p)}
   }catch(_){}finally{delete inflight[m.id]}
@@ -473,7 +473,7 @@ function ingestGroup(key,d){
   groupState[id]=groupState[id]||{id,name:String(d.groupName||'Групповой чат'),members:[]};
   if(d.groupName)groupState[id].name=String(d.groupName).slice(0,40);
   const l=list_(key);if(l.some(m=>m.id===String(d.id)&&m.from===String(d.from)))return;
-  l.push({id:String(d.id),from:String(d.from),name:String(d.name||''),text:String(d.text||'').slice(0,1000),groupId:id,ts:+d.ts||Date.now(),st:'in'});sortMessages(key);save();notify(key,(d.name||('+'+d.from))+': '+String(d.text||'').slice(0,120));
+  l.push({id:String(d.id),from:String(d.from),name:String(d.name||''),text:String(d.text||'').slice(0,1000),replyTo:d.replyTo&&typeof d.replyTo==='object'?d.replyTo:null,groupId:id,ts:+d.ts||Date.now(),st:'in'});sortMessages(key);save();notify(key,(d.name||('+'+d.from))+': '+String(d.text||'').slice(0,120));
 }
 async function loadGroups(){
   try{const r=await api('/groups/list',{});if(!r.ok)return;const d=await r.json();const active=new Set();
