@@ -64,21 +64,22 @@ public final class Socks5HttpProxyBridge implements Closeable {
 
     private void acceptLoop() {
         while (running) {
-            Socket client = null;
             try {
-                client = serverSocket.accept();
-                client.setTcpNoDelay(true);
-                activeSockets.add(client);
-                workers.execute(() -> handleClient(client));
+                final Socket client = serverSocket.accept();
+                try {
+                    client.setTcpNoDelay(true);
+                    activeSockets.add(client);
+                    workers.execute(() -> handleClient(client));
+                } catch (RuntimeException e) {
+                    activeSockets.remove(client);
+                    closeQuietly(client);
+                    if (running) {
+                        android.util.Log.w("SnichatProxy", "Local proxy worker unavailable", e);
+                    }
+                }
             } catch (IOException e) {
-                closeQuietly(client);
                 if (running) {
                     android.util.Log.w("SnichatProxy", "Local proxy accept failed", e);
-                }
-            } catch (RuntimeException e) {
-                closeQuietly(client);
-                if (running) {
-                    android.util.Log.w("SnichatProxy", "Local proxy worker unavailable", e);
                 }
             }
         }
@@ -120,7 +121,7 @@ public final class Socks5HttpProxyBridge implements Closeable {
 
             Socket finalUpstream = upstream;
             Thread reverse = new Thread(
-                    () -> copyStream(finalUpstream, client, false),
+                    () -> copyStream(finalUpstream, client, true),
                     "snichat-proxy-reverse"
             );
             reverse.setDaemon(true);
@@ -232,14 +233,22 @@ public final class Socks5HttpProxyBridge implements Closeable {
             return false;
         }
 
-        byte[] hostBytes = host.getBytes(StandardCharsets.US_ASCII);
-        if (hostBytes.length == 0 || hostBytes.length > 255) {
-            return false;
-        }
-
         ByteArrayOutputStream request = new ByteArrayOutputStream();
-        request.write(new byte[]{0x05, 0x01, 0x00, 0x03, (byte) hostBytes.length});
-        request.write(hostBytes);
+        if (host.indexOf(':') >= 0) {
+            byte[] address = InetAddress.getByName(host).getAddress();
+            if (address.length != 16) {
+                return false;
+            }
+            request.write(new byte[]{0x05, 0x01, 0x00, 0x04});
+            request.write(address);
+        } else {
+            byte[] hostBytes = host.getBytes(StandardCharsets.US_ASCII);
+            if (hostBytes.length == 0 || hostBytes.length > 255) {
+                return false;
+            }
+            request.write(new byte[]{0x05, 0x01, 0x00, 0x03, (byte) hostBytes.length});
+            request.write(hostBytes);
+        }
         request.write((port >>> 8) & 0xff);
         request.write(port & 0xff);
         output.write(request.toByteArray());
