@@ -275,6 +275,41 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
 .reply-quote{display:block;margin:-1px 0 7px;padding:5px 8px;border-left:3px solid #9bb7ff;border-radius:5px;background:rgba(126,157,255,.13);max-width:100%;overflow:hidden}
 .reply-quote b{display:block;font-size:11px;line-height:1.3;color:#b8cbff;margin-bottom:2px}
 .reply-quote span{display:block;font-size:12px;line-height:1.35;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* CHAT COMPOSER FIT FIX */
+.bar{
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  gap:4px;
+  padding-left:6px;
+  padding-right:16px;
+  overflow:hidden;
+}
+.bar .attach,.bar .emo,.bar .mic{
+  width:34px;
+  min-width:34px;
+  flex:0 0 34px;
+}
+.bar .send{
+  width:40px;
+  min-width:40px;
+  flex:0 0 40px;
+  margin-right:2px;
+}
+.bar input:not([type=file]){
+  min-width:0;
+  flex:1 1 0;
+  padding-left:9px;
+  padding-right:9px;
+}
+@media(max-width:380px){
+  .bar{gap:3px;padding-left:4px;padding-right:18px}
+  .bar .attach,.bar .emo,.bar .mic{width:30px;min-width:30px;flex-basis:30px}
+  .bar .send{width:36px;min-width:36px;flex-basis:36px;margin-right:2px}
+  .bar input:not([type=file]){padding-left:7px;padding-right:7px;font-size:14px}
+}
 </style>
 </head>
 <body>
