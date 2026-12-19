@@ -936,7 +936,7 @@ function fillChat(){
       x.append(player);
     }else if(m.photoId){
       const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.dataset.photoId=m.photoId;im.dataset.autoSave=m.from!==me?'1':'0';im.style.cursor='zoom-in';im.title='Открыть фотографию';im.addEventListener('click',()=>openPhotoViewer(m.photoId));
-      if(photoUrlCache[m.photoId])im.src=photoUrlCache[m.photoId];
+      if(photoUrlCache[m.photoId]){im.src=photoUrlCache[m.photoId];if(m.from!==me)autoSaveIncomingPhoto(m.photoId,photoUrlCache[m.photoId])}
       else if(chatPhotoObserver)chatPhotoObserver.observe(im);
       else loadPhoto(im);
       x.append(im);
