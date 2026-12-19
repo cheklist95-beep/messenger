@@ -463,14 +463,6 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-                super.onReceivedError(view, errorCode, description, failingUrl);
-                if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
-                    showConnectionError(description);
-                }
-            }
-
-            @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request.isForMainFrame()) {
@@ -554,6 +546,13 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPermissionRequest(PermissionRequest request) {
+                Uri origin = request.getOrigin();
+                if (origin == null
+                        || !"https".equalsIgnoreCase(origin.getScheme())
+                        || !"messenger-ovzp.onrender.com".equalsIgnoreCase(origin.getHost())) {
+                    request.deny();
+                    return;
+                }
                 runOnUiThread(() -> {
                     boolean needsAudio = false;
                     boolean needsVideo = false;
