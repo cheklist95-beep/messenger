@@ -331,8 +331,8 @@ const server=http.createServer(async(req,res)=>{
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
         (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
       res.end('ok');return}
-    if(u.pathname==='/ack'){const ids=new Set((b.ids||[]).map(String));const from=String(b.from||'');db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!ids.has(m.id));if(validPhone(from)){(live[from]||[]).forEach(r=>ids.forEach(id=>r.write('event: d\\ndata: '+JSON.stringify({phone:b.me,id})+'\\n\\n')))}save();res.end('ok');return}
-    if(u.pathname==='/read'){const phone=String(b.phone||''),ids=(Array.isArray(b.ids)?b.ids:[]).map(String).slice(0,200);if(validPhone(phone)&&ids.length){(live[phone]||[]).forEach(r=>r.write('event: r\\ndata: '+JSON.stringify({phone:b.me,ids})+'\\n\\n'))}res.end('ok');return}
+    if(u.pathname==='/ack'){const ids=new Set((b.ids||[]).map(String));const from=String(b.from||'');db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!ids.has(m.id));if(validPhone(from)){(live[from]||[]).forEach(r=>ids.forEach(id=>r.write('event: d\ndata: '+JSON.stringify({phone:b.me,id})+'\n\n')))}save();res.end('ok');return}
+    if(u.pathname==='/read'){const phone=String(b.phone||''),ids=(Array.isArray(b.ids)?b.ids:[]).map(String).slice(0,200);if(validPhone(phone)&&ids.length){(live[phone]||[]).forEach(r=>r.write('event: r\ndata: '+JSON.stringify({phone:b.me,ids})+'\n\n'))}res.end('ok');return}
     if(u.pathname==='/sub'){if(b.sub&&b.sub.endpoint){db.subs[b.me]=b.sub;save()}res.end('ok');return}
     res.writeHead(404).end();return;
   }
