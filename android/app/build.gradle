@@ -6,13 +6,12 @@ plugins {
 android {
     namespace 'com.messenger.cosmic'
     compileSdk 35
+    ndkVersion "27.2.12479018"
 
     defaultConfig {
         applicationId 'com.messenger.cosmic'
         minSdk 23
         targetSdk 35
-        ndkVersion "27.2.12479018"
-
         externalNativeBuild {
             cmake {
                 cppFlags "-std=c++17"
