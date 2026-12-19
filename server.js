@@ -212,7 +212,7 @@ const server=http.createServer(async(req,res)=>{
       const ext=/mp4|m4a/.test(mime)?'m4a':/ogg/.test(mime)?'ogg':/mpeg/.test(mime)?'mp3':/wav/.test(mime)?'wav':'webm';
       const id=crypto.randomUUID(),now=Date.now(),path=chatKey(b.me,to)+'/audio/'+id+'.'+ext;
       try{
-        const signed=await sb('/object/upload/sign/'+AUDIO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'}});
+        const signed=await sb('/object/upload/sign/'+AUDIO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
         let uploadUrl=String(signed.url||'');if(!uploadUrl)throw new Error('Supabase не вернул адрес загрузки');
         if(!/^https?:\/\//i.test(uploadUrl))uploadUrl=SB+'/storage/v1'+(uploadUrl.startsWith('/')?uploadUrl:'/'+uploadUrl);
         if(signed.token&&!uploadUrl.includes('token='))uploadUrl+=(uploadUrl.includes('?')?'&':'?')+'token='+encodeURIComponent(signed.token);
@@ -243,7 +243,7 @@ const server=http.createServer(async(req,res)=>{
       if(retention==='week'&&active.filter(p=>p.retention==='week').length>=5){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'В этом чате уже есть 5 фотографий на неделю'}));return}
       const ext={ 'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}[mime],id=crypto.randomUUID(),path=ck+'/'+id+'.'+ext;
       try{
-        const signed=await sb('/object/upload/sign/'+PHOTO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'}});
+        const signed=await sb('/object/upload/sign/'+PHOTO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
         let uploadUrl=String(signed.url||'');
         if(!uploadUrl)throw new Error('Supabase не вернул адрес загрузки');
         if(!/^https?:\/\//i.test(uploadUrl))uploadUrl=SB+'/storage/v1'+(uploadUrl.startsWith('/')?uploadUrl:'/'+uploadUrl);
