@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
     private volatile boolean activityDestroyed = false;
+    private static volatile int byedpiSocksPort = 0;
     private volatile boolean byedpiStarted = false;
     private volatile boolean byedpiEnabled = false;
     private final AtomicInteger byedpiHttpProxyPort = new AtomicInteger(0);
@@ -288,9 +289,12 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             boolean started = false;
             try {
-                int socksPort;
-                try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-                    socksPort = probe.getLocalPort();
+                int socksPort = byedpiSocksPort;
+                if (socksPort <= 0) {
+                    try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                        socksPort = probe.getLocalPort();
+                    }
+                    byedpiSocksPort = socksPort;
                 }
                 started = startByeDpiNative(socksPort);
                 if (!started) throw new IllegalStateException("Нативный модуль не запустился");
