@@ -947,7 +947,7 @@ function openChat(p){
     close.onclick=()=>{replying=null;document.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));updateReplyPreview()};
     replyBox.append(mark,copy,close);replyBox.hidden=false;
   };
-  if(group){inp.placeholder='Сообщение в группу';}
+  if(group){inp.placeholder='Сообщение в группу';inp.classList.add('group-message-input');}
   app.append(hd,box,emp,replyBox,bar);
   const send=()=>{const v=inp.value.trim();if(!v)return;const quoted=replying;inp.value='';replying=null;updateReplyPreview();document.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));sendMsg(p,v.slice(0,1000),quoted);inp.focus()};
   sb.onclick=send;inp.onkeydown=e=>{if(e.key==='Enter')send()};
@@ -1095,3 +1095,6 @@ applyTheme();
 </script>
 </body>
 </html>
+
+/* Компактное поле ввода только в групповых чатах */
+.bar .group-message-input{min-height:38px;height:38px;padding:7px 11px;font-size:14px;line-height:1.2}
