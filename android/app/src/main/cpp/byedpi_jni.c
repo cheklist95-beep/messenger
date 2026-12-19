@@ -52,6 +52,8 @@ Java_com_messenger_cosmic_MainActivity_startByeDpiNative(
         return JNI_FALSE;
     }
     engine_port = port;
+    extern volatile sig_atomic_t ciadpi_stop_requested;
+    ciadpi_stop_requested = 0;
     engine_started = true;
     int result = pthread_create(&engine_thread, NULL, engine_main, NULL);
     if (result != 0) {
