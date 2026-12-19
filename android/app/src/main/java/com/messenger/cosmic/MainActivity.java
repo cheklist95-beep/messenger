@@ -362,8 +362,11 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
                 }
                 byedpiHttpProxyPort.set(0);
                 byedpiEnabled = false;
-                if (started) stopByeDpiNative();
-                runOnUiThread(() -> {
+                if (started) {
+                    byedpiStarted = false;
+                    stopByeDpiNative();
+                }
+                Runnable openDirect = () -> runOnUiThread(() -> {
                     if (activityDestroyed || webView == null) return;
                     android.util.Log.e("SnichatByeDPI", "Local proxy startup failed", e);
                     showConnectionError("Не удалось запустить локальный сетевой модуль. Проверяем прямое подключение…");
@@ -371,6 +374,11 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
                         if (!activityDestroyed && webView != null) webView.loadUrl(APP_URL);
                     }, 1200);
                 });
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    ProxyController.getInstance().clearProxyOverride(mainExecutor, openDirect);
+                } else {
+                    openDirect.run();
+                }
             }
         }, "snichat-byedpi-start").start();
     }
@@ -686,6 +694,9 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
             PsiphonTunnel tunnelToStop = psiphonTunnel;
             psiphonTunnel = null;
             new Thread(tunnelToStop::stop, "snichat-psiphon-stop").start();
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            ProxyController.getInstance().clearProxyOverride(mainExecutor, () -> {});
         }
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         if (webView != null) {
