@@ -468,7 +468,7 @@ const inflight={};let es=null,esTimer=null;
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
-  try{const r=await api(isGroup(p)?'/groups/send':'/send',isGroup(p)?{groupId:groupIdOf(p),name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined}:{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,videoId:m.videoId||undefined,ts:m.ts});
+  try{const r=await api(isGroup(p)?'/groups/send':'/send',isGroup(p)?{groupId:groupIdOf(p),name:myName,id:m.id,text:m.text,photoId:m.photoId||undefined,videoId:m.videoId||undefined,audioId:m.audioId||undefined,replyTo:m.replyTo||undefined}:{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,videoId:m.videoId||undefined,ts:m.ts});
     if(r.ok){const d=await r.json().catch(()=>({}));if(d.ts)m.ts=Number(d.ts)||m.ts;sortMessages(p);if(m.st==='pending')m.st='sent';save();refresh(p)}
     else if(r.status===403){m.st='blocked';save();refresh(p)}
   }catch(_){}finally{delete inflight[m.id]}
@@ -489,7 +489,7 @@ function ingestGroup(key,d){
   groupState[id]=groupState[id]||{id,name:String(d.groupName||'Групповой чат'),members:[]};
   if(d.groupName)groupState[id].name=String(d.groupName).slice(0,40);
   const l=list_(key);if(l.some(m=>m.id===String(d.id)&&m.from===String(d.from)))return;
-  l.push({id:String(d.id),from:String(d.from),name:String(d.name||''),text:String(d.text||'').slice(0,1000),replyTo:d.replyTo&&typeof d.replyTo==='object'?d.replyTo:null,groupId:id,ts:+d.ts||Date.now(),st:'in'});sortMessages(key);save();notify(key,(d.name||('+'+d.from))+': '+String(d.text||'').slice(0,120));
+  l.push({id:String(d.id),from:String(d.from),name:String(d.name||''),text:String(d.text||'').slice(0,1000),photoId:d.photoId||null,videoId:d.videoId||null,audioId:d.audioId||null,replyTo:d.replyTo&&typeof d.replyTo==='object'?d.replyTo:null,groupId:id,ts:+d.ts||Date.now(),st:'in'});sortMessages(key);save();notify(key,(d.name||('+'+d.from))+': '+(d.photoId?'📷 Фото':d.videoId?'🎬 Видео':d.audioId?'🎤 Голосовое сообщение':String(d.text||'').slice(0,120)));
 }
 async function loadGroups(){
   try{const r=await api('/groups/list',{});if(!r.ok)return;const d=await r.json();const active=new Set();
@@ -847,12 +847,12 @@ function photoRetentionSheet(p,file){
   const send=async retention=>{
     choices.querySelectorAll('button').forEach(b=>b.disabled=true);statusLine.textContent='Загружаем фотографию…';
     try{
-      const prep=await api('/photos/prepare',{to:p,retention,mime:file.type,size:file.size});
+      const prep=await api(isGroup(p)?'/groups/media/prepare':'/photos/prepare',isGroup(p)?{groupId:groupIdOf(p),kind:'photo',retention,mime:file.type,size:file.size}:{to:p,retention,mime:file.type,size:file.size});
       const pd=await prep.json().catch(()=>({}));
       if(!prep.ok)throw new Error(pd.error||'Не удалось подготовить фотографию');
       const up=await fetch(pd.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type,'cache-control':'3600'},body:file});
       if(!up.ok)throw new Error('Supabase не принял фотографию ('+up.status+')');
-      const done=await api('/photos/complete',{id:pd.id});
+      const done=await api(isGroup(p)?'/groups/media/complete':'/photos/complete',isGroup(p)?{groupId:groupIdOf(p),kind:'photo',id:pd.id}:{id:pd.id});
       if(!done.ok)throw new Error('Не удалось завершить загрузку');
       const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text:'',photoId:pd.id,ts:Date.now(),st:'pending'};
       list_(p).push(m);save();refresh(p);trySend(p,m);
@@ -875,11 +875,11 @@ function videoRetentionSheet(p,file){
   const send=async retention=>{
     choices.querySelectorAll('button').forEach(b=>b.disabled=true);statusLine.textContent='Загружаем видео…';
     try{
-      const prep=await api('/videos/prepare',{to:p,retention,mime:file.type,size:file.size}),pd=await prep.json().catch(()=>({}));
+      const prep=await api(isGroup(p)?'/groups/media/prepare':'/videos/prepare',isGroup(p)?{groupId:groupIdOf(p),kind:'video',retention,mime:file.type,size:file.size}:{to:p,retention,mime:file.type,size:file.size}),pd=await prep.json().catch(()=>({}));
       if(!prep.ok)throw new Error(pd.error||'Не удалось подготовить видео');
       const up=await fetch(pd.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type,'cache-control':'3600'},body:file});
       if(!up.ok)throw new Error('Supabase не принял видео ('+up.status+')');
-      const done=await api('/videos/complete',{id:pd.id});if(!done.ok)throw new Error('Не удалось завершить загрузку видео');
+      const done=await api(isGroup(p)?'/groups/media/complete':'/videos/complete',isGroup(p)?{groupId:groupIdOf(p),kind:'video',id:pd.id}:{id:pd.id});if(!done.ok)throw new Error('Не удалось завершить загрузку видео');
       const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text:'',videoId:pd.id,ts:Date.now(),st:'pending'};
       list_(p).push(m);save();refresh(p);trySend(p,m);ov.remove();
     }catch(e){statusLine.textContent=e.message||'Ошибка загрузки';choices.querySelectorAll('button').forEach(b=>b.disabled=false)}
@@ -891,11 +891,11 @@ function videoRetentionSheet(p,file){
 async function sendVoiceBlob(p,blob,mime,button){
   try{
     if(blob.size>15*1024*1024)throw new Error('Запись слишком большая (максимум 15 МБ)');
-    const prep=await api('/audio/prepare',{to:p,mime,size:blob.size}),pd=await prep.json().catch(()=>({}));
+    const prep=await api(isGroup(p)?'/groups/media/prepare':'/audio/prepare',isGroup(p)?{groupId:groupIdOf(p),kind:'audio',mime,size:blob.size}:{to:p,mime,size:blob.size}),pd=await prep.json().catch(()=>({}));
     if(!prep.ok)throw new Error(pd.error||'Не удалось подготовить голосовое сообщение');
     const up=await fetch(pd.uploadUrl,{method:'PUT',headers:{'Content-Type':mime,'cache-control':'3600'},body:blob});
     if(!up.ok)throw new Error('Хранилище не приняло аудио ('+up.status+')');
-    const done=await api('/audio/complete',{id:pd.id});if(!done.ok)throw new Error('Не удалось завершить загрузку аудио');
+    const done=await api(isGroup(p)?'/groups/media/complete':'/audio/complete',isGroup(p)?{groupId:groupIdOf(p),kind:'audio',id:pd.id}:{id:pd.id});if(!done.ok)throw new Error('Не удалось завершить загрузку аудио');
     const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text:'',audioId:pd.id,ts:Date.now(),st:'pending'};
     list_(p).push(m);save();refresh(p);trySend(p,m);
   }catch(e){alert(e.message||'Не удалось отправить голосовое сообщение')}
@@ -917,7 +917,7 @@ function openChat(p){
   const attach=el('button','attach','＋');attach.type='button';attach.title='Отправить фото или видео';
   const mic=el('button','mic','🎤');mic.type='button';mic.title='Записать голосовое сообщение (24 часа)';
   if(st.blocked&&st.blocked[p]){inp.disabled=true;sb.disabled=true;mic.disabled=true;}
-  if(group){attach.style.visibility='hidden';mic.style.visibility='hidden';}
+  if(group){attach.style.visibility='visible';mic.style.visibility='visible';}
   let recorder=null,recordStream=null,chunks=[];
   mic.onclick=async()=>{
     if(recorder&&recorder.state==='recording'){recorder.stop();return}
@@ -971,7 +971,7 @@ async function openPhotoViewer(id){
   document.addEventListener('keydown',esc);app.append(ov);
   try{
     let url=photoUrlCache[id];
-    if(!url){const r=await api('/photos/url',{id});if(!r.ok)throw new Error('Не удалось открыть фотографию');const d=await r.json();url=d.url;photoUrlCache[id]=url}
+    if(!url){const r=await api(isGroup(p)?'/groups/media/url':'/photos/url',isGroup(p)?{groupId:groupIdOf(p),kind:'photo',id}:{id});if(!r.ok)throw new Error('Не удалось открыть фотографию');const d=await r.json();url=d.url;photoUrlCache[id]=url}
     im.src=url;note.remove();
   }catch(e){note.textContent='Не удалось загрузить фотографию'}
 }
@@ -1030,11 +1030,11 @@ function fillChat(){
     }
     if(m.audioId){
       const player=el('audio','voice');player.controls=true;player.preload='none';player.src='';
-      let audioLoading=false;player.addEventListener('play',async()=>{if(player.src||audioLoading)return;audioLoading=true;try{const r=await api('/audio/url',{id:m.audioId});if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url;await player.play()}catch(_){player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')}finally{audioLoading=false}},{once:true});
+      let audioLoading=false;player.addEventListener('play',async()=>{if(player.src||audioLoading)return;audioLoading=true;try{const r=await api(isGroup(p)?'/groups/media/url':'/audio/url',isGroup(p)?{groupId:groupIdOf(p),kind:'audio',id:m.audioId}:{id:m.audioId});if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url;await player.play()}catch(_){player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')}finally{audioLoading=false}},{once:true});
       x.append(player);
     }else if(m.videoId){
       const player=el('video','video-message');player.controls=true;player.preload='metadata';player.playsInline=true;player.style.cssText='display:block;width:min(65vw,320px);max-height:420px;border-radius:12px;margin:3px 0 5px;background:#000';
-      api('/videos/url',{id:m.videoId}).then(async r=>{if(!r.ok)throw new Error('Видео недоступно');const d=await r.json();if(player.isConnected)player.src=d.url}).catch(()=>{player.setAttribute('aria-label','Видео больше недоступно')});
+      api(isGroup(p)?'/groups/media/url':'/videos/url',isGroup(p)?{groupId:groupIdOf(p),kind:'video',id:m.videoId}:{id:m.videoId}).then(async r=>{if(!r.ok)throw new Error('Видео недоступно');const d=await r.json();if(player.isConnected)player.src=d.url}).catch(()=>{player.setAttribute('aria-label','Видео больше недоступно')});
       x.append(player);
     }else if(m.photoId){
       const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.dataset.photoId=m.photoId;im.dataset.autoSave=m.from!==me?'1':'0';im.style.cursor='zoom-in';im.title='Открыть фотографию';im.addEventListener('click',()=>openPhotoViewer(m.photoId));
