@@ -22,7 +22,6 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.ServerSocket;
 import java.net.InetAddress;
-import java.io.ByteArrayOutputStream;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import android.provider.ContactsContract;
@@ -568,8 +567,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Prefer provider-configured Psiphon; otherwise try the on-device ByeDPI SOCKS proxy.
-        startPsiphonIfConfigured();
+        // Start the local ByeDPI proxy and route Snichat traffic through it.
+        startByeDpi();
     }
 
     @Override
