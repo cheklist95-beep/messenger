@@ -64,15 +64,28 @@ public class MainActivity extends Activity {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
-            new Thread(() -> savePhotoToMediaStore(photoUrl), "snichat-photo-save").start();
+            new Thread(() -> savePhotoToMediaStore(photoUrl, null, true), "snichat-photo-save").start();
+        }
+        @JavascriptInterface public void saveIncomingPhotoToGallery(String photoUrl, String photoId) {
+            if (photoId == null || photoId.trim().isEmpty()) return;
+            new Thread(() -> savePhotoToMediaStore(photoUrl, photoId, false), "snichat-auto-photo-save").start();
         }
     }
 
-    private void savePhotoToMediaStore(String photoUrl) {
+    private void savePhotoToMediaStore(String photoUrl, String photoId, boolean showToast) {
         Uri itemUri = null;
+        String savedKey = photoId == null ? null : "saved_" + photoId;
+        android.content.SharedPreferences galleryPrefs = getSharedPreferences("snichat_gallery", MODE_PRIVATE);
+        if (savedKey != null) {
+            if (galleryPrefs.getBoolean(savedKey, false)) return;
+            long pendingAt = galleryPrefs.getLong(savedKey + "_pending_at", 0L);
+            if (System.currentTimeMillis() - pendingAt < 10 * 60 * 1000L) return;
+            galleryPrefs.edit().putLong(savedKey + "_pending_at", System.currentTimeMillis()).apply();
+        }
         try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                showPhotoSaveResult(false, "Для сохранения в галерею требуется Android 10 или новее");
+                if (savedKey != null) galleryPrefs.edit().remove(savedKey).remove(savedKey + "_pending_at").apply();
+                if (showToast) showPhotoSaveResult(false, "Для сохранения в галерею требуется Android 10 или новее");
                 return;
             }
             URL parsed = new URL(photoUrl);
@@ -112,10 +125,12 @@ public class MainActivity extends Activity {
             ContentValues done = new ContentValues();
             done.put(MediaStore.Images.Media.IS_PENDING, 0);
             getContentResolver().update(itemUri, done, null, null);
-            showPhotoSaveResult(true, "Фото сохранено в галерею → Snichat");
+            if (savedKey != null) galleryPrefs.edit().putBoolean(savedKey, true).remove(savedKey + "_pending_at").apply();
+            if (showToast) showPhotoSaveResult(true, "Фото сохранено в галерею → Snichat");
         } catch (Exception e) {
             if (itemUri != null) getContentResolver().delete(itemUri, null, null);
-            showPhotoSaveResult(false, "Не удалось сохранить фото: " + e.getMessage());
+            if (savedKey != null) galleryPrefs.edit().remove(savedKey).remove(savedKey + "_pending_at").apply();
+            if (showToast) showPhotoSaveResult(false, "Не удалось сохранить фото: " + e.getMessage());
         }
     }
 

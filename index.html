@@ -881,11 +881,15 @@ function fillChat(){
   const box=document.getElementById('msgs');if(!box)return;const p=view.p;sortMessages(p);
   if(chatPhotoObserver){chatPhotoObserver.disconnect();chatPhotoObserver=null}
   let lastDay='';const frag=document.createDocumentFragment(),messages=list_(p).filter(m=>m&&typeof m==='object');
+  const autoSaveIncomingPhoto=(id,url)=>{
+    if(!id||!url||!window.SnichatNativePush||typeof window.SnichatNativePush.saveIncomingPhotoToGallery!=='function')return;
+    try{window.SnichatNativePush.saveIncomingPhotoToGallery(url,id)}catch(e){console.warn('Автосохранение фото не удалось',e)}
+  };
   const loadPhoto=im=>{
     const id=im.dataset.photoId;if(!id||im.dataset.loading==='1'||im.src)return;
-    if(photoUrlCache[id]){im.src=photoUrlCache[id];return}
+    if(photoUrlCache[id]){im.src=photoUrlCache[id];if(im.dataset.autoSave==='1')autoSaveIncomingPhoto(id,photoUrlCache[id]);return}
     im.dataset.loading='1';
-    api('/photos/url',{id}).then(async r=>{if(!r.ok)throw new Error('photo unavailable');const d=await r.json();photoUrlCache[id]=d.url;if(im.isConnected)im.src=d.url}).catch(()=>{if(im.isConnected)im.alt='Фотография недоступна'}).finally(()=>{im.dataset.loading='0'});
+    api('/photos/url',{id}).then(async r=>{if(!r.ok)throw new Error('photo unavailable');const d=await r.json();photoUrlCache[id]=d.url;if(im.isConnected){im.src=d.url;if(im.dataset.autoSave==='1')autoSaveIncomingPhoto(id,d.url)}}).catch(()=>{if(im.isConnected)im.alt='Фотография недоступна'}).finally(()=>{im.dataset.loading='0'});
   };
   if('IntersectionObserver' in window){
     chatPhotoObserver=new IntersectionObserver(entries=>{
@@ -931,8 +935,8 @@ function fillChat(){
       let audioLoading=false;player.addEventListener('play',async()=>{if(player.src||audioLoading)return;audioLoading=true;try{const r=await api('/audio/url',{id:m.audioId});if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url;await player.play()}catch(_){player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')}finally{audioLoading=false}},{once:true});
       x.append(player);
     }else if(m.photoId){
-      const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.dataset.photoId=m.photoId;im.style.cursor='zoom-in';im.title='Открыть фотографию';im.addEventListener('click',()=>openPhotoViewer(m.photoId));
-      if(photoUrlCache[m.photoId])im.src=photoUrlCache[m.photoId];
+      const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.dataset.photoId=m.photoId;im.dataset.autoSave=m.from!==me?'1':'0';im.style.cursor='zoom-in';im.title='Открыть фотографию';im.addEventListener('click',()=>openPhotoViewer(m.photoId));
+      if(photoUrlCache[m.photoId]){im.src=photoUrlCache[m.photoId];if(m.from!==me)autoSaveIncomingPhoto(m.photoId,photoUrlCache[m.photoId])}
       else if(chatPhotoObserver)chatPhotoObserver.observe(im);
       else loadPhoto(im);
       x.append(im);
