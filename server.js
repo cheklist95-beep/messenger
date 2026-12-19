@@ -404,7 +404,7 @@ const server=http.createServer(async(req,res)=>{
       if(!b.id||!text.trim()){res.writeHead(400).end();return}
       if(!limited('group-send|'+from,120,60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком часто отправляете сообщения. Подождите минуту.'}));return}
       lastMessageTs=Math.max(Date.now(),lastMessageTs+1);
-      const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,groupId:id,groupName:g.name,ts:lastMessageTs};
+      const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,groupId:id,groupName:g.name,ts:lastMessageTs};
       for(const to of g.members){
         if(to===from)continue;
         const box=db.inbox[to]=db.inbox[to]||[];
