@@ -72,6 +72,10 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     private final AtomicInteger byedpiHttpProxyPort = new AtomicInteger(0);
     private Socks5HttpProxyBridge byedpiBridge;
 
+    static {
+        System.loadLibrary("snichat_byedpi");
+    }
+
     private static native boolean startByeDpiNative(int port);
     private static native void stopByeDpiNative();
     private final Executor mainExecutor = command -> runOnUiThread(command);
@@ -181,8 +185,8 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         try {
             URL parsed = new URL(downloadUrl);
             if (!"https".equalsIgnoreCase(parsed.getProtocol())) throw new IllegalArgumentException("Only HTTPS downloads are allowed");
-            int port = psiphonHttpProxyPort.get();
-            if (!psiphonEnabled || port <= 0) throw new IllegalStateException("Psiphon proxy is not available");
+            int port = activeHttpProxyPort();
+            if (port <= 0) throw new IllegalStateException("Локальный прокси недоступен");
             connection = (HttpURLConnection) parsed.openConnection(
                     new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", port)));
             connection.setConnectTimeout(20000);
