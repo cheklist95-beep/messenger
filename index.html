@@ -898,10 +898,10 @@ function openChat(p){
   const box=el('div');box.id='msgs';applyBg(box);const replyBox=el('div','reply-preview');replyBox.hidden=true;const bar=el('div','bar');
   replying=null;
   const inp=el('input');inp.placeholder=st.blocked&&st.blocked[p]?'Собеседник заблокирован':'Сообщение';inp.autocomplete='off';const sb=el('button','send','➤');
-  if(st.blocked&&st.blocked[p]){inp.disabled=true;sb.disabled=true;mic.disabled=true;}
   const attach=el('button','attach','＋');attach.type='button';attach.title='Отправить фото или видео';
-  if(group){attach.hidden=true;mic.hidden=true;}
   const mic=el('button','mic','🎤');mic.type='button';mic.title='Записать голосовое сообщение (24 часа)';
+  if(st.blocked&&st.blocked[p]){inp.disabled=true;sb.disabled=true;mic.disabled=true;}
+  if(group){attach.hidden=true;mic.hidden=true;}
   let recorder=null,recordStream=null,chunks=[];
   mic.onclick=async()=>{
     if(recorder&&recorder.state==='recording'){recorder.stop();return}
