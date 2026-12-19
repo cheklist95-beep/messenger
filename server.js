@@ -65,7 +65,7 @@ async function boot(){
   if((process.env.RENDER==='true'||process.env.RENDER_SERVICE_ID)&&!UP)throw new Error('На Render требуется постоянная база Upstash: задайте UPSTASH_URL и UPSTASH_TOKEN');
   if(UP){const v=await up(['GET','mmdb']);if(v)db=JSON.parse(v)}
   else{try{db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}}
-  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};db.videos=db.videos||{};db.fcmTokens=db.fcmTokens||{};db.groups=db.groups||{};
+  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.messageHistory=db.messageHistory||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};db.videos=db.videos||{};db.fcmTokens=db.fcmTokens||{};db.groups=db.groups||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
   vapidKeys=(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)?{publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE}:((db.vapid&&db.vapid.publicKey&&db.vapid.privateKey)?{publicKey:db.vapid.publicKey,privateKey:db.vapid.privateKey}:webpush.generateVAPIDKeys());
   db.vapid={publicKey:vapidKeys.publicKey};
@@ -441,6 +441,8 @@ const server=http.createServer(async(req,res)=>{
       if(!limited('group-send|'+from,120,60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком часто отправляете сообщения. Подождите минуту.'}));return}
       lastMessageTs=Math.max(Date.now(),lastMessageTs+1);
       const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,photoId:b.photoId||null,videoId:b.videoId||null,audioId:b.audioId||null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,groupId:id,groupName:g.name,ts:lastMessageTs};
+      const historyKey=JSON.stringify(['g:'+id,from,m.id]);
+      if(!db.messageHistory[historyKey])db.messageHistory[historyKey]={chat:'g:'+id,from,id:m.id,text:m.text,photoId:m.photoId,videoId:m.videoId,audioId:m.audioId,ts:m.ts,deleted:false};
       for(const to of g.members){
         if(to===from)continue;
         const box=db.inbox[to]=db.inbox[to]||[];
@@ -462,11 +464,32 @@ const server=http.createServer(async(req,res)=>{
       db.blocks=db.blocks||{};
       if((db.blocks[from]&&db.blocks[from][to])||(db.blocks[to]&&db.blocks[to][from])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить сообщение этому контакту'}));return}
       lastMessageTs=Math.max(Date.now(),lastMessageTs+1);const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,audioId:b.audioId?String(b.audioId):null,videoId:b.videoId?String(b.videoId):null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,ts:lastMessageTs};
+      const historyKey=JSON.stringify([chatKey(from,to),from,m.id]);
+      if(!db.messageHistory[historyKey])db.messageHistory[historyKey]={chat:chatKey(from,to),from,id:m.id,text:m.text,photoId:m.photoId,videoId:m.videoId,audioId:m.audioId,ts:m.ts,deleted:false};
       const box=db.inbox[to]=db.inbox[to]||[];
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
         (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,ts:m.ts}));return}
     if(u.pathname==='/ack'){const ids=new Set((b.ids||[]).map(String));const from=String(b.from||''),groupId=String(b.groupId||'');db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!(ids.has(m.id)&&(groupId?m.groupId===groupId:!m.groupId&&String(m.from)===from)));if(validPhone(from)){(live[from]||[]).forEach(r=>ids.forEach(id=>r.write('event: d\ndata: '+JSON.stringify({phone:groupId?'g:'+groupId:b.me,id})+'\n\n')))}save();res.end('ok');return}
+    if(u.pathname==='/message/edit'||u.pathname==='/message/delete'){
+      const from=String(b.me||''),id=String(b.id||'').slice(0,40),groupId=String(b.groupId||''),to=String(b.to||'');
+      const chat=groupId?'g:'+groupId:chatKey(from,to),key=JSON.stringify([chat,from,id]),item=db.messageHistory[key];
+      const fail=(status,msg)=>{res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify({error:msg}))};
+      if(!id||(!groupId&&!validPhone(to)))return fail(400,'Некорректное сообщение');
+      if(groupId){const g=db.groups[groupId];if(!g||!g.members.includes(from))return fail(403,'Нет доступа к группе')}
+      else if((db.blocks[from]&&db.blocks[from][to])||(db.blocks[to]&&db.blocks[to][from]))return fail(403,'Нет доступа к переписке');
+      if(!item||item.deleted)return fail(404,'Сообщение не найдено');
+      if(item.from!==from||item.photoId||item.videoId||item.audioId)return fail(403,'Можно изменять только свои текстовые сообщения');
+      const deleting=u.pathname==='/message/delete';
+      if(deleting){item.deleted=true;item.text='';}
+      else{const next=typeof b.text==='string'?b.text.trim().slice(0,1000):'';if(!next)return fail(400,'Введите текст');item.text=next;item.edited=true;}
+      const recipients=groupId?(db.groups[groupId].members||[]):[from,to];
+      for(const member of recipients){
+        (db.inbox[member]||[]).forEach(m=>{if(m.id===id&&m.from===from&&(groupId?m.groupId===groupId:!m.groupId)){m.text=item.text;m.deleted=item.deleted;m.edited=!!item.edited}});
+        (live[member]||[]).forEach(r=>r.write('event: '+(deleting?'x':'e')+'\ndata: '+JSON.stringify({chat,id,from,text:item.text,deleted:item.deleted,edited:!!item.edited})+'\n\n'));
+      }
+      save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true}));return;
+    }
     if(u.pathname==='/read'){const phone=String(b.phone||''),ids=(Array.isArray(b.ids)?b.ids:[]).map(String).slice(0,200);if(phone.startsWith('g:')){const g=db.groups[phone.slice(2)];if(g&&g.members.includes(String(b.me))){g.members.filter(x=>x!==String(b.me)).forEach(member=>(live[member]||[]).forEach(r=>r.write('event: r\ndata: '+JSON.stringify({phone,ids})+'\n\n')))}}else if(validPhone(phone)&&ids.length){(live[phone]||[]).forEach(r=>r.write('event: r\ndata: '+JSON.stringify({phone:b.me,ids})+'\n\n'))}res.end('ok');return}
     if(u.pathname==='/sub'){if(b.sub&&b.sub.endpoint){db.subs[b.me]=b.sub;save()}res.end('ok');return}
     res.writeHead(404).end();return;

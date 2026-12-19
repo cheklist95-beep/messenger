@@ -263,7 +263,8 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
  .login,.ov,.sheet,.m{animation:none!important}
 }
 
- .message-row{display:flex;flex-direction:column;align-self:flex-start;align-items:flex-start;gap:3px;max-width:80%;min-width:0}.message-row.me{align-self:flex-end;align-items:flex-end}.message-row .m{max-width:100%;width:fit-content}.message-row{touch-action:pan-y}.message-row .m{user-select:none;-webkit-user-select:none}
+ .message-actions{margin-left:6px;border:0;background:transparent;color:inherit;opacity:.7;font-size:18px;padding:0 3px;cursor:pointer}.message-edited{display:block;font-size:10px;opacity:.65}.message-deleted{font-style:italic;opacity:.7}
+.message-row{display:flex;flex-direction:column;align-self:flex-start;align-items:flex-start;gap:3px;max-width:80%;min-width:0}.message-row.me{align-self:flex-end;align-items:flex-end}.message-row .m{max-width:100%;width:fit-content}.message-row{touch-action:pan-y}.message-row .m{user-select:none;-webkit-user-select:none}
 .message-row.reply-selected .m{border-color:rgba(143,190,255,.95);box-shadow:0 0 0 2px rgba(111,157,255,.38),0 0 22px rgba(105,145,255,.72),0 0 42px rgba(137,100,255,.30);filter:brightness(1.18);transform:scale(1.012)}
 .reply-preview{display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(12,19,42,.97);border-top:1px solid rgba(143,169,235,.19);box-shadow:0 -5px 18px rgba(0,0,0,.12)}
 .reply-preview[hidden]{display:none}
@@ -480,6 +481,9 @@ function startRelay(){
     cur.addEventListener('d',ev=>{try{const d=JSON.parse(ev.data);const m=list_(String(d.phone)).find(x=>x.id===d.id);if(m&&m.st!=='read'){m.st='delivered';save();refresh(String(d.phone))}}catch(_){}});
     cur.addEventListener('r',ev=>{try{const d=JSON.parse(ev.data);(d.ids||[]).forEach(id=>{const m=list_(String(d.phone)).find(x=>x.id===id);if(m)m.st='read'});save();refresh(String(d.phone))}catch(_){}});
     cur.onopen=()=>{if(es===cur){status='онлайн';setStatus();flushAll()}};
+    const applyMessageChange=(d,deleted)=>{const key=String(d.chat||'');const target=list_(key).find(m=>String(m.id)===String(d.id)&&String(m.from)===String(d.from));if(!target)return;if(deleted){target.deleted=true;target.text=''}else{target.text=String(d.text||'');target.edited=true}save();if(view.t==='chat'&&view.p===key)refresh(key)};
+    cur.addEventListener('e',ev=>{try{applyMessageChange(JSON.parse(ev.data),false)}catch(_){}});
+    cur.addEventListener('x',ev=>{try{applyMessageChange(JSON.parse(ev.data),true)}catch(_){}});
     cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);if(d.groupId){const key='g:'+String(d.groupId);ingestGroup(key,d);refresh(key);api('/ack',{ids:[d.id],from:String(d.from),groupId:String(d.groupId)}).catch(()=>{})}else{ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo,d.videoId);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}}catch(_){}});
     cur.onerror=()=>{if(es===cur){status='нет связи с сервером, переподключение...';setStatus();try{cur.close()}catch(_){}esTimer=setTimeout(startRelay,4000)}};
   }catch(_){esTimer=setTimeout(startRelay,8000)}
@@ -1045,6 +1049,14 @@ function fillChat(){
       else loadPhoto(im);
       x.append(im);
     }else x.append(document.createTextNode(m.text||''));
+    if(m.deleted){x.textContent='Сообщение удалено';x.classList.add('message-deleted')}
+    else if(m.edited){x.append(el('small','message-edited','изменено'))}
+    if(m.from===me&&!m.deleted&&!m.photoId&&!m.videoId&&!m.audioId){
+      const actions=el('button','message-actions','⋯');actions.type='button';actions.title='Действия с сообщением';
+      actions.addEventListener('pointerdown',ev=>{ev.stopPropagation();clearTimeout(holdTimer)});
+      actions.onclick=ev=>{ev.stopPropagation();const choice=prompt('Введите 1 — изменить сообщение, 2 — удалить у всех');if(choice==='1'){const value=prompt('Новый текст сообщения',m.text||'');if(value&&value.trim())api('/message/edit',isGroup(p)?{groupId:groupIdOf(p),id:m.id,text:value.trim()}:{to:p,id:m.id,text:value.trim()}).then(async r=>{if(!r.ok){const d=await r.json().catch(()=>({}));alert(d.error||'Не удалось изменить сообщение');return}m.text=value.trim();m.edited=true;save();refresh(p)}).catch(()=>alert('Нет связи с сервером'))}else if(choice==='2'&&confirm('Удалить сообщение у всех участников?'))api('/message/delete',isGroup(p)?{groupId:groupIdOf(p),id:m.id}:{to:p,id:m.id}).then(async r=>{if(!r.ok){const d=await r.json().catch(()=>({}));alert(d.error||'Не удалось удалить сообщение');return}m.deleted=true;m.text='';save();refresh(p)}).catch(()=>alert('Нет связи с сервером'))};
+      x.append(actions);
+    }
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
     row.append(x);
     if(replying&&String(replying.id)===String(m.id))row.classList.add('reply-selected');
