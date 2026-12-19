@@ -34,7 +34,6 @@ import android.os.Environment;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import com.google.firebase.messaging.FirebaseMessaging;
-import ca.psiphon.PsiphonTunnel;
 import androidx.webkit.ProxyConfig;
 import androidx.webkit.ProxyController;
 import androidx.webkit.WebViewFeature;
@@ -55,7 +54,7 @@ import android.webkit.URLUtil;
 import android.widget.EditText;
 import android.widget.Toast;
 
-public class MainActivity extends Activity implements PsiphonTunnel.HostService {
+public class MainActivity extends Activity {
     private static final String APP_URL = "https://messenger-ovzp.onrender.com/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
@@ -64,10 +63,6 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
-    private PsiphonTunnel psiphonTunnel;
-    private final AtomicInteger psiphonHttpProxyPort = new AtomicInteger(0);
-    private volatile boolean psiphonEnabled = false;
-    private volatile boolean psiphonConnected = false;
     private volatile boolean activityDestroyed = false;
     private volatile boolean byedpiStarted = false;
     private volatile boolean byedpiEnabled = false;
@@ -283,32 +278,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         });
     }
 
-    @Override
-    public Context getContext() { return this; }
-
-    @Override
-    public String getPsiphonConfig() {
-        try (InputStream input = getAssets().open("psiphon_config.json"); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192]; int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            return output.toString("UTF-8");
-        } catch (Exception e) { return ""; }
-    }
-
-    private boolean hasPsiphonConfig() {
-        try {
-            JSONObject config = new JSONObject(getPsiphonConfig());
-            String propagation = config.optString("PropagationChannelId", "");
-            String sponsor = config.optString("SponsorId", "");
-            String urls = config.optString("RemoteServerListURLs", "");
-            String key = config.optString("RemoteServerListSignaturePublicKey", "");
-            return !propagation.isEmpty() && !sponsor.isEmpty() && !urls.isEmpty() && !key.isEmpty()
-                    && !propagation.contains("...") && !sponsor.contains("...") && !urls.contains("...") && !key.contains("...");
-        } catch (Exception e) { return false; }
-    }
-
     private int activeHttpProxyPort() {
-        if (psiphonEnabled) return psiphonHttpProxyPort.get();
         if (byedpiEnabled) return byedpiHttpProxyPort.get();
         return 0;
     }
@@ -383,17 +353,6 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         }, "snichat-byedpi-start").start();
     }
 
-    private void startPsiphonIfConfigured() {
-        psiphonEnabled = hasPsiphonConfig();
-        if (!psiphonEnabled) { startByeDpi(); return; }
-        showTunnelStatus("Snichat подключается к защищённому соединению…");
-        psiphonTunnel = PsiphonTunnel.newPsiphonTunnel(this);
-        new Thread(() -> {
-            try { psiphonTunnel.startTunneling(""); }
-            catch (Exception e) { runOnUiThread(() -> { psiphonConnected = false; showConnectionError("Не удалось запустить сетевой модуль: " + e.getMessage()); }); }
-        }, "snichat-psiphon-start").start();
-    }
-
     private void showTunnelStatus(String message) {
         if (webView == null || activityDestroyed) return;
         String safe = message == null ? "Подключение…" : message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
@@ -403,31 +362,10 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
-    private void applyPsiphonProxyAndOpenApp() {
-        int port = psiphonHttpProxyPort.get();
-        if (port <= 0) { showConnectionError("Сетевой модуль подключился, но локальный HTTP-прокси не запущен."); return; }
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) { showConnectionError("Эта версия Android System WebView не поддерживает настройку прокси."); return; }
-        ProxyConfig proxy = new ProxyConfig.Builder().addProxyRule("127.0.0.1:" + port).build();
-        ProxyController.getInstance().setProxyOverride(proxy, mainExecutor, () -> {
-            if (activityDestroyed || webView == null) return;
-            psiphonConnected = true;
-            webView.loadUrl(APP_URL);
-        });
-    }
-
     private void retryConnection() {
-        if (byedpiEnabled) { if (webView != null) webView.loadUrl(APP_URL); return; }
-        if (psiphonEnabled && psiphonTunnel != null) {
-            if (psiphonConnected) { if (webView != null) webView.loadUrl(APP_URL); return; }
-            showTunnelStatus("Восстанавливаем защищённое соединение…");
-            new Thread(() -> { try { psiphonTunnel.reconnectPsiphon(); } catch (Exception e) { runOnUiThread(() -> showConnectionError("Не удалось восстановить соединение: " + e.getMessage())); } }, "snichat-psiphon-retry").start();
-        } else if (webView != null) webView.loadUrl(APP_URL);
+        if (webView != null) webView.loadUrl(APP_URL);
     }
 
-    @Override public void onListeningHttpProxyPort(int port) { psiphonHttpProxyPort.set(port); }
-    @Override public void onConnected() { runOnUiThread(this::applyPsiphonProxyAndOpenApp); }
-    @Override public void onConnecting() { runOnUiThread(() -> showTunnelStatus("Устанавливаем соединение…")); }
-    @Override public void onDiagnosticMessage(String message) { android.util.Log.i("SnichatPsiphon", message); }
     private void showConnectionError(String details) {
         if (webView == null || isFinishing()) return;
         String safeDetails = details == null ? "Сервер не ответил." : details.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
@@ -676,7 +614,6 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     @Override
     protected void onResume() {
         super.onResume();
-        if (psiphonTunnel != null) psiphonTunnel.appResumed();
     }
 
     @Override
@@ -689,11 +626,6 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         if (byedpiStarted && !isChangingConfigurations()) {
             byedpiStarted = false;
             new Thread(MainActivity::stopByeDpiNative, "snichat-byedpi-stop").start();
-        }
-        if (psiphonTunnel != null) {
-            PsiphonTunnel tunnelToStop = psiphonTunnel;
-            psiphonTunnel = null;
-            new Thread(tunnelToStop::stop, "snichat-psiphon-stop").start();
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             ProxyController.getInstance().clearProxyOverride(mainExecutor, () -> {});
