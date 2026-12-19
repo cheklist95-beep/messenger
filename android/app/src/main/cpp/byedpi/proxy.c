@@ -54,6 +54,10 @@ void ciadpi_reset_listener(void) {
     ciadpi_stop_requested = 0;
 }
 
+bool ciadpi_is_stopping(void) {
+    return ciadpi_stop_requested != 0;
+}
+
 void ciadpi_request_stop(void) {
     ciadpi_stop_requested = 1;
     if (server_fd >= 0) shutdown((int)server_fd, SHUT_RDWR);
