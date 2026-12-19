@@ -31,7 +31,7 @@ static void *engine_main(void *unused) {
     char arg5[] = "--no-udp";
     char arg6[] = "--disorder";
     char arg7[] = "1";
-    char arg8[] = "--auto=torst";
+    char arg8[] = "--auto=t";
     char arg9[] = "--tlsrec";
     char arg10[] = "1+s";
     char *argv[] = {
