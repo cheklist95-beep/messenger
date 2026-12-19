@@ -339,6 +339,7 @@ public class MainActivity extends Activity {
                     byedpiStarted = false;
                     stopByeDpiNative();
                 }
+                byedpiSocksPort = 0;
                 Runnable openDirect = () -> runOnUiThread(() -> {
                     if (activityDestroyed || webView == null) return;
                     android.util.Log.e("SnichatByeDPI", "Local proxy startup failed", e);
