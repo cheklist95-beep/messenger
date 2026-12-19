@@ -45,12 +45,13 @@
 
 #define RFD_COUNT 2
 
-int server_fd, res_fds[RFD_COUNT];
+volatile sig_atomic_t server_fd = -1;
+int res_fds[RFD_COUNT];
 volatile sig_atomic_t ciadpi_stop_requested = 0;
 
 void ciadpi_request_stop(void) {
     ciadpi_stop_requested = 1;
-    if (server_fd > 0) shutdown(server_fd, SHUT_RDWR);
+    if (server_fd >= 0) shutdown((int)server_fd, SHUT_RDWR);
 }
 
 static void on_cancel(int sig) {
