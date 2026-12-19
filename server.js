@@ -187,7 +187,7 @@ const server=http.createServer(async(req,res)=>{
       if(!user||typeof user==='string'||!user.passwordHash){res.writeHead(401,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Неверный номер или пароль. Если это старый аккаунт, откройте его на прежнем устройстве и создайте пароль.'}));return}
       const candidate=await passwordHash(pw,user.salt);
       if(!crypto.timingSafeEqual(Buffer.from(candidate,'hex'),Buffer.from(user.passwordHash,'hex'))){res.writeHead(401,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Неверный номер или пароль'}));return}
-      const token=crypto.randomBytes(32).toString('hex');user.tokenHashes=Array.isArray(user.tokenHashes)?user.tokenHashes:[];user.tokenHashes.push(hashToken(token));if(user.tokenHashes.length>10)user.tokenHashes=user.tokenHashes.slice(-10);user.lastLogin=Date.now();save();
+      const token=crypto.randomBytes(32).toString('hex');user.tokenHashes=Array.isArray(user.tokenHashes)?user.tokenHashes:[];user.tokenHashes.push(hashToken(token));user.lastLogin=Date.now();save();
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,token,mode:'login',name:user.name||''}));return;
     }
     if(!auth(b.me,b.tok)){res.writeHead(403).end();return}
@@ -326,12 +326,13 @@ const server=http.createServer(async(req,res)=>{
       if(b.audioId){const au=db.audios[String(b.audioId)];if(!au||!au.uploaded||au.chat!==chatKey(from,to)||au.expiresAt<=Date.now()||![au.from,au.to].includes(from)){res.writeHead(400).end();return}}
       db.blocks=db.blocks||{};
       if((db.blocks[from]&&db.blocks[from][to])||(db.blocks[to]&&db.blocks[to][from])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить сообщение этому контакту'}));return}
-      const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,audioId:b.audioId?String(b.audioId):null,ts:+b.ts||Date.now()};
+      const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,audioId:b.audioId?String(b.audioId):null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,ts:+b.ts||Date.now()};
       const box=db.inbox[to]=db.inbox[to]||[];
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
         (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
       res.end('ok');return}
-    if(u.pathname==='/ack'){const ids=new Set(b.ids||[]);db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!ids.has(m.id));save();res.end('ok');return}
+    if(u.pathname==='/ack'){const ids=new Set((b.ids||[]).map(String));const from=String(b.from||'');db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!ids.has(m.id));if(validPhone(from)){(live[from]||[]).forEach(r=>ids.forEach(id=>r.write('event: d\ndata: '+JSON.stringify({phone:b.me,id})+'\n\n')))}save();res.end('ok');return}
+    if(u.pathname==='/read'){const phone=String(b.phone||''),ids=(Array.isArray(b.ids)?b.ids:[]).map(String).slice(0,200);if(validPhone(phone)&&ids.length){(live[phone]||[]).forEach(r=>r.write('event: r\ndata: '+JSON.stringify({phone:b.me,ids})+'\n\n'))}res.end('ok');return}
     if(u.pathname==='/sub'){if(b.sub&&b.sub.endpoint){db.subs[b.me]=b.sub;save()}res.end('ok');return}
     res.writeHead(404).end();return;
   }
