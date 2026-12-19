@@ -29,21 +29,19 @@ Inspected the Android VPN service, JNI bridge, native build configuration, manif
 
 ## Better licensing and architecture route
 
-The underlying engines are separately licensed:
-- https://github.com/hufrea/byedpi — MIT license (confirmed in its LICENSE file).
-- https://github.com/heiher/hev-socks5-tunnel — MIT license (confirmed in its LICENSE file).
+The selected engine is https://github.com/hufrea/byedpi — MIT license (its upstream LICENSE file is included beside the vendored source). The separate hev-socks5-tunnel project is not used in this prototype: ByeDPI already exposes a local SOCKS5 proxy, so an additional tun2socks/VPN layer is unnecessary.
 
-This permits a cleaner implementation strategy: write an original Snichat Android integration around the MIT-licensed engines, preserve their copyright/license notices, and independently audit all nested third-party components. Do not copy the GPL-licensed ByeDPIAndroid Kotlin service or JNI wrapper.
+The implementation strategy is an original Snichat Android integration around the MIT-licensed ByeDPI engine, with its copyright/license notice preserved. Do not copy the GPL-licensed ByeDPIAndroid Kotlin service or JNI wrapper.
 
-Preferred first prototype: local proxy mode, not a device-wide VPN:
-1. Build the MIT ByeDPI engine and run its SOCKS5 listener on loopback only (127.0.0.1).
-2. Build an original small local HTTP CONNECT-to-SOCKS5 bridge, also bound to loopback only.
+Prototype architecture: local proxy mode, not a device-wide VPN:
+1. Build the MIT ByeDPI engine as an Android native library and bind its SOCKS5 listener to 127.0.0.1 only.
+2. Run an original local HTTP CONNECT-to-SOCKS5 bridge, also bound to 127.0.0.1.
 3. Route Snichat WebView requests through AndroidX WebView ProxyController to that local HTTP bridge.
 4. Route native file downloads and gallery-save HTTP requests through the same local bridge.
-5. Keep Firebase Cloud Messaging explicitly classified as direct/native traffic until it has its own supported routing design and tests.
-6. Make start/stop lifecycle robust; if the local proxy fails, show a clear connection error and never silently claim that traffic is protected or bypassed.
+5. Firebase Cloud Messaging remains direct/native traffic; it is not routed through the WebView proxy and needs separate verification.
+6. Stop the native engine and bridge cleanly with the activity lifecycle; if startup fails, fall back visibly rather than claiming the bypass is active.
 
-This proxy-only approach avoids taking over Android's VPN slot and avoids requiring VpnService consent. It must still be verified that the Android System WebView honors the proxy for HTTPS CONNECT, SSE, WebSocket/realtime, and media uploads. If that proves unreliable, a VPNService prototype can be evaluated separately, with explicit socket protection and per-app routing.
+This proxy-only approach does not take over Android's VPN slot and does not require VpnService consent. It still needs runtime verification for HTTPS CONNECT, SSE, WebSocket/realtime, media uploads, downloads, and push delivery.
 
 ## Integration blockers and tests
 
