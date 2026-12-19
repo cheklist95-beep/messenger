@@ -922,30 +922,33 @@ function fillChat(){
     if(replying&&String(replying.id)===String(m.id))row.classList.add('reply-selected');
     let holdTimer=null,held=false;
     const clearHold=()=>{if(holdTimer){clearTimeout(holdTimer);holdTimer=null}};
+    const selectForReply=()=>{
+      if(held)return;
+      held=true;
+      clearHold();
+      const chosenText=String(m.text|| (m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':'Сообщение')).slice(0,180);
+      replying={id:String(m.id||''),text:chosenText};
+      box.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));
+      row.classList.add('reply-selected');
+      const preview=app.querySelector('.reply-preview');
+      if(preview){
+        preview.textContent='';
+        const mark=el('div','reply-mark'),copy=el('div','reply-copy');
+        copy.append(el('b','','Ответ на сообщение'),el('span','',chosenText));
+        const close=el('button','','×');close.type='button';close.title='Отменить ответ';
+        close.onclick=()=>{replying=null;row.classList.remove('reply-selected');preview.hidden=true;preview.textContent=''};
+        preview.append(mark,copy,close);preview.hidden=false;
+      }
+      if(navigator.vibrate)try{navigator.vibrate(18)}catch(_){}
+    };
     row.addEventListener('pointerdown',ev=>{
       if(ev.pointerType==='mouse'&&ev.button!==0)return;
       held=false;clearHold();
-      holdTimer=setTimeout(()=>{
-        held=true;
-        const chosenText=String(m.text|| (m.photoId?'📷 Фото':m.audioId?'🎤 Голосовое сообщение':'Сообщение')).slice(0,180);
-        replying={id:String(m.id||''),text:chosenText};
-        box.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));
-        row.classList.add('reply-selected');
-        const preview=app.querySelector('.reply-preview');
-        if(preview){
-          preview.textContent='';
-          const mark=el('div','reply-mark'),copy=el('div','reply-copy');
-          copy.append(el('b','','Ответ на сообщение'),el('span','',chosenText));
-          const close=el('button','','×');close.type='button';close.title='Отменить ответ';
-          close.onclick=()=>{replying=null;row.classList.remove('reply-selected');preview.hidden=true;preview.textContent=''};
-          preview.append(mark,copy,close);preview.hidden=false;
-        }
-        if(navigator.vibrate)try{navigator.vibrate(18)}catch(_){}
-      },480);
+      holdTimer=setTimeout(selectForReply,420);
     });
     row.addEventListener('pointerup',clearHold);
     row.addEventListener('pointercancel',clearHold);
-    row.addEventListener('contextmenu',ev=>{ev.preventDefault();clearHold()});
+    row.addEventListener('contextmenu',ev=>{ev.preventDefault();selectForReply()});
     row.addEventListener('click',ev=>{if(held){ev.preventDefault();ev.stopPropagation();held=false}});
     frag.append(row);
     }catch(err){console.warn('Не удалось отобразить сообщение',m&&m.id,err)}
