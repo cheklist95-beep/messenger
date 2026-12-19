@@ -1136,7 +1136,6 @@ int listen_socket(const union sockaddr_u *srv)
 
 int run(const union sockaddr_u *srv)
 {
-    ciadpi_stop_requested = 0;
     #ifdef SIGPIPE
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR)
         uniperror("signal SIGPIPE!");
