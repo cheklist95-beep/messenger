@@ -302,7 +302,7 @@ void remove_timer(struct poolhd *pool, struct eval *val)
 struct eval *next_event_tv(struct poolhd *pool, int *offs, int *type)
 {
     if (!pool->tv_start) {
-        return next_event(pool, offs, type, -1);
+        return next_event(pool, offs, type, 500);
     }
     struct eval *val = 0;
     
@@ -327,7 +327,7 @@ void loop_event(struct poolhd *pool)
     while (!pool->brk && !ciadpi_stop_requested) {
         struct eval *val = next_event_tv(pool, &i, &etype);
         if (!val) {
-            if (get_e() == EINTR) 
+            if (etype == POLLTIMEOUT || get_e() == EINTR) 
                 continue;
             uniperror("(e)poll");
             break;
