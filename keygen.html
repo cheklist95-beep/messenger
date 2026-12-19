@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Создание ключей уведомлений</title>
+<style>body{font:16px system-ui;max-width:640px;margin:32px auto;padding:0 16px;background:#111;color:#eee}button{padding:14px 18px;border:0;border-radius:10px;font-size:16px;cursor:pointer}textarea{width:100%;min-height:76px;margin:8px 0 16px;background:#222;color:#fff;border:1px solid #555;border-radius:8px;padding:10px;box-sizing:border-box}.warn{color:#ffcc80}#status{white-space:pre-wrap;color:#9ee}</style></head>
+<body>
+<h2>Новые ключи уведомлений</h2>
+<p>Ключи создаются прямо в этом браузере. Они не отправляются на сервер.</p>
+<button id="make" type="button">Создать новые ключи</button>
+<p id="status" role="status">Нажмите кнопку для генерации.</p>
+<div id="out" hidden>
+<p>VAPID_PUBLIC</p><textarea id="pub" readonly></textarea><button type="button" id="copyPub">Копировать public</button>
+<p>VAPID_PRIVATE</p><textarea id="priv" readonly></textarea><button type="button" id="copyPriv">Копировать private</button>
+<p class="warn">Не отправляйте private key в чат и никому его не показывайте. Вставьте оба значения только в Environment Variables вашего Render-сервиса.</p>
+</div>
+<script>
+(function(){
+ const status=document.getElementById('status');
+ const button=document.getElementById('make');
+ const b64u=function(bytes){let s='';for(let i=0;i<bytes.length;i++)s+=String.fromCharCode(bytes[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
+ const fromB64u=function(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0);});};
+ button.addEventListener('click',async function(){
+  button.disabled=true;status.textContent='Создаю ключи…';
+  try{
+   if(!window.crypto||!crypto.subtle)throw new Error('В этом браузере недоступна безопасная криптография. Откройте страницу в обновлённом Chrome.');
+   const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+   const jwk=await crypto.subtle.exportKey('jwk',pair.privateKey);
+   if(!jwk.x||!jwk.y||!jwk.d)throw new Error('Браузер не смог экспортировать ключи.');
+   const pub=new Uint8Array(65);pub[0]=4;pub.set(fromB64u(jwk.x),1);pub.set(fromB64u(jwk.y),33);
+   document.getElementById('pub').value=b64u(pub);
+   document.getElementById('priv').value=b64u(fromB64u(jwk.d));
+   document.getElementById('out').hidden=false;status.textContent='Готово. Скопируйте оба ключа в Render.';
+  }catch(e){status.textContent='Ошибка: '+(e&&e.message?e.message:String(e));}
+  finally{button.disabled=false;}
+ });
+ async function copy(id){const el=document.getElementById(id);el.focus();el.select();try{await navigator.clipboard.writeText(el.value);status.textContent='Скопировано.';}catch(e){status.textContent='Текст выделен. Выберите «Копировать» в меню браузера.';}}
+ document.getElementById('copyPub').addEventListener('click',function(){copy('pub');});
+ document.getElementById('copyPriv').addEventListener('click',function(){copy('priv');});
+})();
+</script>
+</body></html>
