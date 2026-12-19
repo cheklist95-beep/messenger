@@ -344,7 +344,7 @@ function avatar(p,self){
   const n=self?myName:nameOf(p),ch=[...n.replace(/^\\+/,'#')][0]||'?',a=el('div','av',isGroup(p)?'👥':ch.toUpperCase()),h=hue(self?me:p),photo=isGroup(p)?'':profileState[self?me:p]?.avatar;
   a.style.background='linear-gradient(135deg,hsl('+h+' 70% 58%),hsl('+((h+40)%360)+' 70% 45%))';
   if(photo){const im=el('img');im.src=photo;im.alt='';a.textContent='';a.append(im)}
-  a.title='Открыть профиль';a.style.cursor='pointer';a.onclick=e=>{e.stopPropagation();profileSheet(self?me:p)};return a;
+  a.title=isGroup(p)?'Управление группой':'Открыть профиль';a.style.cursor='pointer';a.onclick=e=>{e.stopPropagation();if(isGroup(p))groupActions(p);else profileSheet(self?me:p)};return a;
 }
 function fmt(ts){const d=new Date(ts),n=new Date();
   if(d.toDateString()===n.toDateString())return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
