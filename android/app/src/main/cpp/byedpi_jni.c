@@ -24,14 +24,16 @@ static void *engine_main(void *unused) {
     char arg2[] = "127.0.0.1";
     char arg3[] = "--port";
     char arg5[] = "--no-udp";
-    char arg6[] = "--auto=torst";
-    char arg7[] = "--tlsrec";
-    char arg8[] = "1+s";
+    char arg6[] = "--disorder";
+    char arg7[] = "1";
+    char arg8[] = "--auto=torst";
+    char arg9[] = "--tlsrec";
+    char arg10[] = "1+s";
     char *argv[] = {
-        arg0, arg1, arg2, arg3, port, arg5, arg6, arg7, arg8, NULL
+        arg0, arg1, arg2, arg3, port, arg5, arg6, arg7, arg8, arg9, arg10, NULL
     };
 
-    ciadpi_main(9, argv);
+    ciadpi_main(11, argv);
 
     pthread_mutex_lock(&engine_mutex);
     engine_stopped = true;
