@@ -494,7 +494,7 @@ function ingestGroup(key,d){
 async function loadGroups(){
   try{const r=await api('/groups/list',{});if(!r.ok)return;const d=await r.json();const active=new Set();
     (d.groups||[]).forEach(g=>{if(!g||!g.id)return;active.add(String(g.id));groupState[g.id]=g;st.contacts['g:'+g.id]=g.name||'Групповой чат';st.msgs['g:'+g.id]=st.msgs['g:'+g.id]||[]});
-    Object.keys(groupState).forEach(id=>{if(!active.has(id))delete groupState[id]});save();if(view.t==='home')fillHome();
+    Object.keys(groupState).forEach(id=>{if(!active.has(id)){const key='g:'+id;delete groupState[id];delete st.contacts[key];delete st.msgs[key]}});save();if(view.t==='home')fillHome();
   }catch(e){console.warn('Не удалось загрузить группы',e)}
 }
 function ingest(p,id,text,ts,name,photoId,audioId,replyTo,videoId){
@@ -829,7 +829,8 @@ function groupActions(key){
     const renameBtn=el('button','btn sec','Сохранить название');renameBtn.onclick=async()=>{try{const r=await api('/groups/manage',{groupId:id,action:'rename',name:rename.value});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Ошибка');await loadGroups();ov.remove();openChat(key)}catch(e){err.textContent=e.message}};
     const phone=el('input');phone.type='tel';phone.placeholder='Номер нового участника';
     const add=el('button','btn sec','Добавить участника');add.onclick=async()=>{const p=digits(phone.value);if(p.length<7||p.length>15){err.textContent='Введите номер с кодом страны';return}try{const r=await api('/groups/manage',{groupId:id,action:'add',phone:p});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Ошибка');await loadGroups();ov.remove();groupActions(key)}catch(e){err.textContent=e.message}};
-    sh.append(el('h4','','Управление группой'),rename,renameBtn,phone,add);
+    const del=el('button','btn sec','Удалить группу');del.style.cssText='color:#e45b5b;border-color:#e45b5b;margin-top:8px';del.onclick=async()=>{if(!confirm('Удалить группу «'+g.name+'» у всех участников? Переписка и медиа группы будут удалены без возможности восстановления.'))return;del.disabled=true;err.textContent='Удаляем группу…';try{const r=await api('/groups/manage',{groupId:id,action:'delete'});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Не удалось удалить группу');ov.remove();delete groupState[id];delete st.contacts[key];delete st.msgs[key];save();home()}catch(e){err.textContent=e.message||'Ошибка удаления';del.disabled=false}};
+    sh.append(el('h4','','Управление группой'),rename,renameBtn,phone,add,del);
   }else{
     const leave=el('button','btn sec','Покинуть группу');leave.onclick=async()=>{if(!confirm('Покинуть эту группу?'))return;try{const r=await api('/groups/manage',{groupId:id,action:'leave'});if(!r.ok)throw new Error('Не удалось выйти из группы');ov.remove();delete groupState[id];delete st.contacts[key];save();home()}catch(e){err.textContent=e.message}};
     sh.append(leave);
