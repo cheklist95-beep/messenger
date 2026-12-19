@@ -2,7 +2,7 @@
 
 Date: 2026-12-20
 Branch: byedpi-local-proxy-prototype
-Status: native integration implemented; latest Android build is being verified; device/network tests are still required.
+Status: native integration implemented and latest Android debug build passed; device/network tests are still required.
 
 ## Implemented in this branch
 
@@ -21,7 +21,10 @@ Status: native integration implemented; latest Android build is being verified; 
 - First native compile attempt failed because Android API 23 does not expose getifaddrs/freeifaddrs declarations in the same way as desktop Linux. The Android-specific interface-name branch was changed to accept numeric IPv6 scope IDs without calling those functions.
 - GitHub Actions run 50541678018 succeeded for commit a0ccba0726062c90dc1c07fb4a32d4e28dbfa3f5.
 - GitHub Actions run 50541804772 succeeded for commit 8ecd17c321d7918a4492d013056ff689f0aa54cf.
-- Latest cleanup and documented ByeDPI parameter profile are in later commits; their current CI run must complete before calling the latest APK build-verified.
+- GitHub Actions run 50542693449 succeeded for commit 2bed65039872a81fbb7dcbf8bbce29962399a5dc.
+- Latest artifact: messenger-android-debug, artifact ID 17331881809.
+- The APK contains native libraries for arm64-v8a, armeabi-v7a, x86, and x86_64. The arm64 library's ELF LOAD segments are aligned to 16 KB.
+- The MIT license notice is packaged in app assets; the unused Psiphon SDK and Maven repository are removed.
 - A successful compile does not prove that the local engine starts on a physical device or bypasses a particular provider's DPI filtering.
 
 ## Current traffic coverage and gaps
