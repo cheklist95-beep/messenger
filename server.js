@@ -362,6 +362,17 @@ const server=http.createServer(async(req,res)=>{
       save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,blocked:!!b.blocked}));return;
     }
 
+    if(u.pathname==='/typing'){
+      const from=String(b.me||''),to=String(b.to||''),gid=String(b.groupId||''),active=!!b.active;
+      if(gid){if(!groupMember(gid,from)){res.writeHead(403).end();return}
+        const g=db.groups[gid];for(const member of g.members){if(member!==from)(live[member]||[]).forEach(r=>r.write('event: t\\ndata: '+JSON.stringify({from,groupId:gid,name:String(b.name||'').slice(0,30),active})+'\\n\\n'))}
+      }else{
+        if(!validPhone(to)||to===from){res.writeHead(400).end();return}
+        (live[to]||[]).forEach(r=>r.write('event: t\\ndata: '+JSON.stringify({from,name:String(b.name||'').slice(0,30),active})+'\\n\\n'));
+      }
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true}));return;
+    }
+
     if(u.pathname==='/groups/create'){
       const name=String(b.name||'').trim().slice(0,40);
       const members=Array.isArray(b.members)?[...new Set(b.members.map(x=>String(x)).filter(x=>validPhone(x)&&x!==String(b.me)))].slice(0,49):[];

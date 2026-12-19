@@ -465,6 +465,23 @@ let authExpired=false;
 function expireAuth(){if(authExpired)return;authExpired=true;me='';ls('tok',null);ls('auto','0');login('Сессия завершилась. Войдите снова по номеру и паролю.');}
 const api=(p,b)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({me,tok:tok()},b))}).then(async r=>{if(r.status===403&&me){let invalid=false;try{const d=await r.clone().json();invalid=d&&d.error==='Сессия недействительна'}catch(_){}if(invalid)expireAuth()}return r});
 const inflight={};let es=null,esTimer=null;
+const typingPeers={};const typingTimers={};const typingSent={};
+function typingKey(p){return isGroup(p)?'g:'+groupIdOf(p):String(p)}
+function stopTyping(p){const k=typingKey(p);if(typingTimers[k])clearTimeout(typingTimers[k]);delete typingTimers[k];if(typingSent[k]){typingSent[k]=false;api('/typing',{to:isGroup(p)?undefined:p,groupId:isGroup(p)?groupIdOf(p):undefined,active:false,name:myName}).catch(()=>{})}}
+function handleTypingEvent(d){
+ const p=d.groupId?'g:'+String(d.groupId):String(d.from||'');if(!p||d.from===me)return;
+ const k=typingKey(p);if(!d.active){delete typingPeers[k]?.[String(d.from)];}else{typingPeers[k]=typingPeers[k]||{};typingPeers[k][String(d.from)]={name:String(d.name||('+'+d.from)),until:Date.now()+4500};}
+ if(view.t==='chat'&&view.p===p){updateTypingLabel(p);setTimeout(()=>updateTypingLabel(p),4600);}
+}
+function updateTypingLabel(p){
+ if(view.t!=='chat'||view.p!==p)return;const small=document.querySelector('.hd .pl');if(!small)return;
+ const peers=typingPeers[typingKey(p)]||{};const active=Object.values(peers).filter(x=>x.until>Date.now());
+ small.textContent=active.length?(isGroup(p)?active.map(x=>x.name).join(', ')+' печатает…':'печатает…'):(isGroup(p)?'Участников: '+((groupState[groupIdOf(p)]||{}).members||[]).length):presenceLabel(p));
+}
+function noteTyping(p){
+ const k=typingKey(p);if(!typingSent[k]){typingSent[k]=true;api('/typing',{to:isGroup(p)?undefined:p,groupId:isGroup(p)?groupIdOf(p):undefined,active:true,name:myName}).catch(()=>{});}
+ if(typingTimers[k])clearTimeout(typingTimers[k]);typingTimers[k]=setTimeout(()=>stopTyping(p),1600);
+}
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
@@ -479,6 +496,7 @@ function startRelay(){
     const cur=es=new EventSource('/stream?me='+encodeURIComponent(me)+'&tok='+encodeURIComponent(tok()));
     cur.addEventListener('d',ev=>{try{const d=JSON.parse(ev.data);const m=list_(String(d.phone)).find(x=>x.id===d.id);if(m&&m.st!=='read'){m.st='delivered';save();refresh(String(d.phone))}}catch(_){}});
     cur.addEventListener('r',ev=>{try{const d=JSON.parse(ev.data);(d.ids||[]).forEach(id=>{const m=list_(String(d.phone)).find(x=>x.id===id);if(m)m.st='read'});save();refresh(String(d.phone))}catch(_){}});
+    cur.addEventListener('t',ev=>{try{const d=JSON.parse(ev.data);handleTypingEvent(d)}catch(_){}});
     cur.onopen=()=>{if(es===cur){status='онлайн';setStatus();flushAll()}};
     cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);if(d.groupId){const key='g:'+String(d.groupId);ingestGroup(key,d);refresh(key);api('/ack',{ids:[d.id],from:String(d.from),groupId:String(d.groupId)}).catch(()=>{})}else{ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo,d.videoId);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}}catch(_){}});
     cur.onerror=()=>{if(es===cur){status='нет связи с сервером, переподключение...';setStatus();try{cur.close()}catch(_){}esTimer=setTimeout(startRelay,4000)}};
@@ -906,7 +924,7 @@ function openChat(p){
   view={t:'chat',p};markRead(p);replying=null;app.textContent='';app.removeAttribute('style');
   if(group){if(!g){loadGroups().then(()=>{if(groupState[groupIdOf(p)])openChat(p)});return}}
   else{loadPresence(p);loadProfile(p).then(()=>{if(view.t==='chat'&&view.p===p){const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(p))}}).catch(()=>{});}
-  const hd=header();const back=el('button','ib','←');back.onclick=()=>{markRead(p);home()};
+  const hd=header();const back=el('button','ib','←');back.onclick=()=>{stopTyping(p);markRead(p);home()};
   const t=el('div','t');t.append(el('b','',nameOf(p)));
   t.append(el('small','pl',group?('Участников: '+(g.members||[]).length):presenceLabel(p)));
   const more=el('button','ib','⋮');more.title='Действия с чатом';more.onclick=()=>group?groupActions(p):chatActions(p);
@@ -951,8 +969,8 @@ function openChat(p){
   };
   if(group){inp.placeholder='Сообщение в группу';}
   app.append(hd,box,emp,replyBox,bar);
-  const send=()=>{const v=inp.value.trim();if(!v)return;const quoted=replying;inp.value='';replying=null;updateReplyPreview();document.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));sendMsg(p,v.slice(0,1000),quoted);inp.focus()};
-  sb.onclick=send;inp.onkeydown=e=>{if(e.key==='Enter')send()};
+  const send=()=>{const v=inp.value.trim();if(!v)return;stopTyping(p);const quoted=replying;inp.value='';replying=null;updateReplyPreview();document.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));sendMsg(p,v.slice(0,1000),quoted);inp.focus()};
+  sb.onclick=send;inp.oninput=()=>{if(inp.value.trim())noteTyping(p);else stopTyping(p)};inp.onkeydown=e=>{if(e.key==='Enter'){stopTyping(p);send()}};
   fillChat();trySend(p);setStatus();updPL();
 }
 let chatPhotoObserver=null;
