@@ -263,7 +263,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
  .login,.ov,.sheet,.m{animation:none!important}
 }
 
- .reply-action{float:right;border:0;background:transparent;color:var(--muted);font-size:18px;padding:2px 6px;cursor:pointer}.reply-quote{border-left:3px solid var(--acc);padding:4px 8px;margin-bottom:6px;border-radius:4px;background:#ffffff12;font-size:13px;opacity:.85}.replying{grid-column:1/-1;padding:7px 12px;border-left:3px solid var(--acc);color:var(--fg);font-size:13px;cursor:pointer}
+ .message-row{display:flex;flex-direction:column;align-self:flex-start;align-items:flex-start;gap:3px;max-width:80%;min-width:0}.message-row.me{align-self:flex-end;align-items:flex-end}.message-row .m{max-width:100%;width:fit-content}.reply-action{float:right;border:0;background:transparent;color:var(--muted);font-size:18px;padding:2px 6px;cursor:pointer}.reply-quote{display:flex;flex-direction:column;gap:2px;max-width:100%;padding:5px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:12px;opacity:.92;overflow:hidden}.reply-label{font-weight:700;color:var(--acc)}.reply-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.replying{grid-column:1/-1;padding:7px 12px;border-left:3px solid var(--acc);color:var(--fg);font-size:13px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -813,8 +813,9 @@ function fillChat(){
   messages.forEach(m=>{
     const d=new Date(m.ts),dk=d.toDateString();
     if(dk!==lastDay){lastDay=dk;const today=dk===new Date().toDateString();frag.append(el('div','day',today?'Сегодня':d.toLocaleDateString([],{day:'numeric',month:'long'})))}
+    const row=el('div','message-row'+(m.from===me?' me':''));
+    if(m.replyTo&&m.replyTo.text){const quote=el('div','reply-quote');quote.append(el('span','reply-label','↪ Ответ на сообщение'),el('span','reply-text',m.replyTo.text));row.append(quote)}
     const x=el('div','m'+(m.from===me?' me':''));
-    if(m.replyTo&&m.replyTo.text)x.append(el('div','reply-quote',m.replyTo.text));
     if(m.audioId){
       const player=el('audio','voice');player.controls=true;player.preload='none';player.src='';
       let audioLoading=false;player.addEventListener('play',async()=>{if(player.src||audioLoading)return;audioLoading=true;try{const r=await api('/audio/url',{id:m.audioId});if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url;await player.play()}catch(_){player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')}finally{audioLoading=false}},{once:true});
@@ -828,7 +829,7 @@ function fillChat(){
     }else x.append(document.createTextNode(m.text||''));
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
     {const rb=el('button','reply-action','↩');rb.type='button';rb.title='Ответить';rb.onclick=()=>{replying={id:m.id,text:m.text|| (m.photoId?'Фото':'Голосовое сообщение')};let banner=document.querySelector('.replying');if(!banner){banner=el('div','replying');banner.onclick=()=>{replying=null;banner.remove()};document.querySelector('.bar').prepend(banner)}banner.textContent='Ответ: '+replying.text+'  ×';const inp=document.querySelector('.bar input');if(inp)inp.focus()};x.append(rb)}
-    frag.append(x);
+    row.append(x);frag.append(row);
   });
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
   box.append(frag);markRead(p);box.scrollTop=box.scrollHeight;
