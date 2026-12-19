@@ -279,7 +279,7 @@ const save=()=>ls('mm_'+me,JSON.stringify(st));
 const nameOf=p=>st.contacts[p]||('+'+p);
 const profileState={};
 const list_=p=>st.msgs[p]||(st.msgs[p]=[]);
-function sortMessages(p){list_(p).sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0));}
+function sortMessages(p){list_(p).sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id||'').localeCompare(String(b.id||'')));}
 const lastTs=p=>{const l=list_(p);return l.length?l[l.length-1].ts:0};
 const unread=p=>list_(p).filter(m=>m.st==='in'&&m.ts>(st.read[p]||0)).length;
 function markRead(p){const incoming=list_(p).filter(m=>m.from===p&&m.id),ids=incoming.filter(m=>m.ts>(st.read[p]||0)).map(m=>m.id);const newest=incoming.reduce((n,m)=>Math.max(n,Number(m.ts)||0),st.read[p]||0);st.read[p]=newest;save();if(ids.length)api('/read',{phone:p,ids}).catch(()=>{})}
@@ -398,7 +398,7 @@ async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
   try{const r=await api('/send',{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,ts:m.ts});
-    if(r.ok&&m.st==='pending'){m.st='sent';save();refresh(p)}
+    if(r.ok){const d=await r.json().catch(()=>({}));if(d.ts)m.ts=Number(d.ts)||m.ts;sortMessages(p);if(m.st==='pending')m.st='sent';save();refresh(p)}
     else if(r.status===403){m.st='blocked';save();refresh(p)}
   }catch(_){}finally{delete inflight[m.id]}
 }
@@ -414,7 +414,7 @@ function startRelay(){
   }catch(_){esTimer=setTimeout(startRelay,8000)}
 }
 function ingest(p,id,text,ts,name,photoId,audioId,replyTo){
-  const l=list_(p);if(l.some(m=>m.id===String(id)))return;
+  const l=list_(p),existing=l.find(m=>m.id===String(id));if(existing){if(ts)existing.ts=Number(ts);if(replyTo)existing.replyTo=replyTo;sortMessages(p);save();return}
   l.push({id:String(id),from:p,text:String(text||'').slice(0,4000),photoId:photoId||null,audioId:audioId||null,replyTo:replyTo||null,ts:+ts||Date.now(),st:'in'});
   sortMessages(p);
   if(!st.contacts[p])st.contacts[p]=String(name||('+'+p)).slice(0,30);
@@ -553,7 +553,9 @@ setInterval(()=>{if(me)flushAll()},8000);
 setInterval(()=>{if(me&&!document.hidden){api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p)}},30000);
 function sendMsg(p,text){
   if(st.blocked&&st.blocked[p])return;
-  const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text,replyTo:replying?{id:replying.id,text:String(replying.text||'').slice(0,180)}:null,ts:Date.now(),st:'pending'};replying=null;
+  const reply=replying?{id:replying.id,text:String(replying.text||'').slice(0,180)}:null;replying=null;
+  const inp=document.querySelector('.bar input');if(inp)inp.placeholder='Сообщение';
+  const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text,replyTo:reply,ts:Date.now(),st:'pending'};
   list_(p).push(m);sortMessages(p);save();refresh(p);trySend(p);
 }
 async function loadBlocked(){
@@ -828,8 +830,8 @@ function fillChat(){
       x.append(im);
     }else x.append(document.createTextNode(m.text||''));
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
-    {const rb=el('button','reply-action','↩');rb.type='button';rb.title='Ответить';rb.onclick=()=>{replying={id:m.id,text:m.text|| (m.photoId?'Фото':'Голосовое сообщение')};const inp=document.querySelector('.bar input');if(inp)inp.focus()};x.append(rb)}
-    row.append(x);frag.append(row);
+    const rb=el('button','reply-action','↩');rb.type='button';rb.title='Ответить на это сообщение';rb.setAttribute('aria-label','Ответить на это сообщение');rb.onclick=e=>{e.preventDefault();e.stopPropagation();replying={id:m.id,text:m.text|| (m.photoId?'Фото':'Голосовое сообщение')};const inp=document.querySelector('.bar input');if(inp){inp.focus();inp.placeholder='Ответ на: '+replying.text.slice(0,35)}};
+    row.append(x,rb);frag.append(row);
   });
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
   box.append(frag);markRead(p);box.scrollTop=box.scrollHeight;
