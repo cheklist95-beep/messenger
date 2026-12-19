@@ -20,6 +20,8 @@ import java.net.URL;
 import java.net.Proxy;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.ServerSocket;
+import java.net.InetAddress;
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -178,7 +180,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     }
 
 
-    private void downloadThroughPsiphon(String downloadUrl, String userAgent, String cookies,
+    private void downloadThroughActiveProxy(String downloadUrl, String userAgent, String cookies,
                                         String contentDisposition, String mimeType) {
         Uri destination = null;
         HttpURLConnection connection = null;
@@ -317,14 +319,18 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         new Thread(() -> {
             boolean started = false;
             try {
-                started = startByeDpiNative(1080);
+                int socksPort;
+                try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                    socksPort = probe.getLocalPort();
+                }
+                started = startByeDpiNative(socksPort);
                 if (!started) throw new IllegalStateException("Нативный модуль не запустился");
                 byedpiStarted = true;
 
                 boolean ready = false;
                 for (int attempt = 0; attempt < 40 && !activityDestroyed; attempt++) {
                     try (Socket socket = new Socket()) {
-                        socket.connect(new InetSocketAddress("127.0.0.1", 1080), 250);
+                        socket.connect(new InetSocketAddress("127.0.0.1", socksPort), 250);
                         ready = true;
                         break;
                     } catch (Exception ignored) {
@@ -333,7 +339,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
                 }
                 if (!ready) throw new IllegalStateException("Локальный SOCKS5-прокси не открыл порт");
 
-                Socks5HttpProxyBridge bridge = new Socks5HttpProxyBridge(1080);
+                Socks5HttpProxyBridge bridge = new Socks5HttpProxyBridge(socksPort);
                 int httpPort = bridge.start();
                 byedpiBridge = bridge;
                 byedpiHttpProxyPort.set(httpPort);
@@ -467,7 +473,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
                 String cookies = CookieManager.getInstance().getCookie(url);
                 if (activeHttpProxyPort() > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     Toast.makeText(this, "Загрузка через локальное соединение началась", Toast.LENGTH_SHORT).show();
-                    new Thread(() -> downloadThroughPsiphon(url, userAgent, cookies, contentDisposition, mimeType),
+                    new Thread(() -> downloadThroughActiveProxy(url, userAgent, cookies, contentDisposition, mimeType),
                             "snichat-proxied-download").start();
                     return;
                 }
