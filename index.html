@@ -827,7 +827,7 @@ function fillChat(){
       x.append(im);
     }else x.append(document.createTextNode(m.text||''));
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
-    if(m.from!==me){const rb=el('button','reply-action','↩');rb.type='button';rb.title='Ответить';rb.onclick=()=>{replying={id:m.id,text:m.text|| (m.photoId?'Фото':'Голосовое сообщение')};let banner=document.querySelector('.replying');if(!banner){banner=el('div','replying');banner.onclick=()=>{replying=null;banner.remove()};document.querySelector('.bar').prepend(banner)}banner.textContent='Ответ: '+replying.text+'  ×';const inp=document.querySelector('.bar input');if(inp)inp.focus()};x.append(rb)}
+    {const rb=el('button','reply-action','↩');rb.type='button';rb.title='Ответить';rb.onclick=()=>{replying={id:m.id,text:m.text|| (m.photoId?'Фото':'Голосовое сообщение')};let banner=document.querySelector('.replying');if(!banner){banner=el('div','replying');banner.onclick=()=>{replying=null;banner.remove()};document.querySelector('.bar').prepend(banner)}banner.textContent='Ответ: '+replying.text+'  ×';const inp=document.querySelector('.bar input');if(inp)inp.focus()};x.append(rb)}
     frag.append(x);
   });
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
