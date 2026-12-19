@@ -165,6 +165,61 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
     }
 
+
+    private void downloadThroughPsiphon(String downloadUrl, String userAgent, String cookies,
+                                        String contentDisposition, String mimeType) {
+        Uri destination = null;
+        HttpURLConnection connection = null;
+        try {
+            URL parsed = new URL(downloadUrl);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol())) throw new IllegalArgumentException("Only HTTPS downloads are allowed");
+            int port = psiphonHttpProxyPort.get();
+            if (!psiphonEnabled || port <= 0) throw new IllegalStateException("Psiphon proxy is not available");
+            connection = (HttpURLConnection) parsed.openConnection(
+                    new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", port)));
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(60000);
+            connection.setInstanceFollowRedirects(true);
+            if (cookies != null && !cookies.isEmpty()) connection.setRequestProperty("Cookie", cookies);
+            if (userAgent != null && !userAgent.isEmpty()) connection.setRequestProperty("User-Agent", userAgent);
+            connection.setRequestProperty("Accept", "*/*");
+            connection.connect();
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new Exception("HTTP " + status);
+            String actualMime = connection.getContentType();
+            if (actualMime == null || actualMime.isEmpty()) actualMime = mimeType;
+            if (actualMime == null || actualMime.isEmpty()) actualMime = "application/octet-stream";
+            String name = URLUtil.guessFileName(downloadUrl, contentDisposition, actualMime);
+            name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (name.trim().isEmpty()) name = "snichat_download";
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            values.put(MediaStore.Downloads.MIME_TYPE, actualMime);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Snichat");
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            destination = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (destination == null) throw new Exception("Cannot create destination file");
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = getContentResolver().openOutputStream(destination)) {
+                if (out == null) throw new Exception("Cannot open destination file");
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                out.flush();
+            }
+            ContentValues completed = new ContentValues();
+            completed.put(MediaStore.Downloads.IS_PENDING, 0);
+            getContentResolver().update(destination, completed, null, null);
+            runOnUiThread(() -> Toast.makeText(this, "Файл сохранён в Загрузки/Snichat", Toast.LENGTH_LONG).show());
+        } catch (Exception e) {
+            if (destination != null) getContentResolver().delete(destination, null, null);
+            String reason = e.getMessage() == null ? "ошибка сети" : e.getMessage();
+            runOnUiThread(() -> Toast.makeText(this, "Не удалось скачать файл: " + reason, Toast.LENGTH_LONG).show());
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     private void sendContactsToWeb() {
         // Read the address book off the UI thread so large contact lists do not freeze the app.
         new Thread(() -> {
@@ -332,9 +387,15 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
                     Toast.makeText(this, "Разрешены только безопасные HTTPS-загрузки", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                String cookies = CookieManager.getInstance().getCookie(url);
+                if (psiphonEnabled && psiphonHttpProxyPort.get() > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Toast.makeText(this, "Загрузка через защищённое соединение началась", Toast.LENGTH_SHORT).show();
+                    new Thread(() -> downloadThroughPsiphon(url, userAgent, cookies, contentDisposition, mimeType),
+                            "snichat-proxied-download").start();
+                    return;
+                }
                 DownloadManager.Request request = new DownloadManager.Request(uri);
                 request.setMimeType(mimeType);
-                String cookies = CookieManager.getInstance().getCookie(url);
                 if (cookies != null) request.addRequestHeader("Cookie", cookies);
                 if (userAgent != null) request.addRequestHeader("User-Agent", userAgent);
                 String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
