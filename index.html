@@ -278,6 +278,7 @@ const save=()=>ls('mm_'+me,JSON.stringify(st));
 const nameOf=p=>st.contacts[p]||('+'+p);
 const profileState={};
 const list_=p=>st.msgs[p]||(st.msgs[p]=[]);
+function sortMessages(p){list_(p).sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0));}
 const lastTs=p=>{const l=list_(p);return l.length?l[l.length-1].ts:0};
 const unread=p=>list_(p).filter(m=>m.st==='in'&&m.ts>(st.read[p]||0)).length;
 function markRead(p){st.read[p]=lastTs(p);save()}
@@ -372,6 +373,7 @@ function enter(x,nm){
   authExpired=false;me=x;myName=nm;profileState[me]=profileState[me]||{};
   try{st=JSON.parse(ls('mm_'+me)||'')}catch(_){st={contacts:{},msgs:{},read:{}}}
   st.contacts=st.contacts||{};st.blocked=st.blocked||{};st.msgs=st.msgs||{};st.read=st.read||{};
+  Object.keys(st.msgs).forEach(sortMessages);
   view={t:'home'};startPeer();loadBlocked();startRelay();api('/presence',{}).catch(()=>{});home();loadProfile(me).then(d=>{profileState[me]=d;if(d.name){myName=d.name;ls('nm',myName)}const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(me,true))}).catch(()=>{});flushAll();try{enablePush(false)}catch(_){}if('serviceWorker' in navigator)getSwRegistration().catch(()=>{});
 }
 function startPeer(){
@@ -411,7 +413,7 @@ function startRelay(){
 function ingest(p,id,text,ts,name,photoId,audioId){
   const l=list_(p);if(l.some(m=>m.id===String(id)))return;
   l.push({id:String(id),from:p,text:String(text||'').slice(0,4000),photoId:photoId||null,audioId:audioId||null,ts:+ts||Date.now(),st:'in'});
-  l.sort((a,b)=>a.ts-b.ts);
+  sortMessages(p);
   if(!st.contacts[p])st.contacts[p]=String(name||('+'+p)).slice(0,30);
   save();notify(p,photoId?'📷 Фото':audioId?'🎤 Голосовое сообщение':text);
 }
@@ -549,7 +551,7 @@ setInterval(()=>{if(me&&!document.hidden){api('/presence',{}).catch(()=>{});if(v
 function sendMsg(p,text){
   if(st.blocked&&st.blocked[p])return;
   const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text,ts:Date.now(),st:'pending'};
-  list_(p).push(m);save();refresh(p);trySend(p);
+  list_(p).push(m);sortMessages(p);save();refresh(p);trySend(p);
 }
 async function loadBlocked(){
   try{const r=await api('/contacts/blocked',{});if(r.ok){const d=await r.json();st.blocked=Object.fromEntries((d.phones||[]).map(p=>[p,true]));save();if(view.t==='chat')openChat(view.p)}}catch(_){}
