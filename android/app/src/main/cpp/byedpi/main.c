@@ -718,6 +718,8 @@ void clear_params(char *line, char **argv)
     for (int i = 0; i < params.need_free_n; i++) {
         free(params.need_free[i]);
     }
+    free(params.need_free);
+    params.need_free = 0;
     params.need_free_n = 0;
     
     struct desync_params *dp = params.dp;
