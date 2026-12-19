@@ -246,7 +246,7 @@ const server=http.createServer(async(req,res)=>{
       const to=String(b.to||''),retention=['week','day'].includes(b.retention)?b.retention:'day',mime=String(b.mime||''),size=Number(b.size)||0;
       if(!validPhone(to)||to===String(b.me)||!Object.prototype.hasOwnProperty.call(db.users,to)){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Контакт не найден'}));return}
       if((db.blocks[b.me]&&db.blocks[b.me][to])||(db.blocks[to]&&db.blocks[to][b.me])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить видео этому контакту'}));return}
-      if(!/^video\/(mp4|webm|quicktime|3gpp|x-m4v)$/i.test(mime)||size<1||size>100*1024*1024){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Поддерживаются MP4, WEBM, MOV и 3GP до 100 МБ'}));return}
+      if(!/^video\/(mp4|webm|quicktime|3gpp|x-m4v)$/i.test(mime)||size<1||size>50*1024*1024){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Поддерживаются MP4, WEBM, MOV и 3GP до 50 МБ'}));return}
       const ext={'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','video/3gpp':'3gp','video/x-m4v':'m4v'}[mime],id=crypto.randomUUID(),now=Date.now(),ck=chatKey(b.me,to),path=ck+'/videos/'+id+'.'+ext;
       try{
         const signed=await sb('/object/upload/sign/'+PHOTO_BUCKET+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
