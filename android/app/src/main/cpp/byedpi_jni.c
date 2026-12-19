@@ -47,7 +47,12 @@ Java_com_messenger_cosmic_MainActivity_startByeDpiNative(
     if (port < 1 || port > 65535) return JNI_FALSE;
 
     pthread_mutex_lock(&engine_mutex);
-    if (engine_started || engine_stopped) {
+    if (engine_started) {
+        jboolean already_running = engine_stopped ? JNI_FALSE : JNI_TRUE;
+        pthread_mutex_unlock(&engine_mutex);
+        return already_running;
+    }
+    if (engine_stopped) {
         pthread_mutex_unlock(&engine_mutex);
         return JNI_FALSE;
     }
