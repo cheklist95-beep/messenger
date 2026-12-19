@@ -327,21 +327,24 @@ const digits=s=>String(s||'').replace(/\D/g,'');
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}}
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 const save=()=>ls('mm_'+me,JSON.stringify(st));
-const nameOf=p=>st.contacts[p]||('+'+p);
+const groupState={};
+const isGroup=p=>String(p||'').startsWith('g:');
+const groupIdOf=p=>String(p).slice(2);
+const nameOf=p=>isGroup(p)?(groupState[groupIdOf(p)]?.name||'Групповой чат'):(st.contacts[p]||('+'+p));
 const profileState={};
 const list_=p=>st.msgs[p]||(st.msgs[p]=[]);
 function messageTime(m){let t=Number(m&&m.ts)||0;if(t>0&&t<1000000000000)t*=1000;return t}
 function sortMessages(p){list_(p).forEach(m=>{const t=messageTime(m);if(t)m.ts=t});list_(p).sort((a,b)=>messageTime(a)-messageTime(b)||String(a.id||'').localeCompare(String(b.id||'')));}
 const lastTs=p=>{const l=list_(p);return l.length?l[l.length-1].ts:0};
 const unread=p=>list_(p).filter(m=>m.st==='in'&&m.ts>(st.read[p]||0)).length;
-function markRead(p){const incoming=list_(p).filter(m=>m.from===p&&m.id),ids=incoming.filter(m=>m.ts>(st.read[p]||0)).map(m=>m.id);const newest=incoming.reduce((n,m)=>Math.max(n,Number(m.ts)||0),st.read[p]||0);st.read[p]=newest;save();if(ids.length)api('/read',{phone:p,ids}).catch(()=>{})}
+function markRead(p){const incoming=list_(p).filter(m=>m.id&&(isGroup(p)?m.from!==me:m.from===p)),ids=incoming.filter(m=>m.ts>(st.read[p]||0)).map(m=>m.id);const newest=incoming.reduce((n,m)=>Math.max(n,Number(m.ts)||0),st.read[p]||0);st.read[p]=newest;save();if(ids.length)api('/read',{phone:p,ids}).catch(()=>{})}
 function peers(){const s=new Set([...Object.keys(st.contacts),...Object.keys(st.msgs)]);return [...s].sort((a,b)=>lastTs(b)-lastTs(a))}
 function hue(p){let h=0;for(const c of String(p))h=(h*31+c.charCodeAt(0))%360;return h}
 function avatar(p,self){
-  const n=self?myName:nameOf(p),ch=[...n.replace(/^\\+/,'#')][0]||'?',a=el('div','av',ch.toUpperCase()),h=hue(self?me:p),photo=profileState[self?me:p]?.avatar;
+  const n=self?myName:nameOf(p),ch=[...n.replace(/^\\+/,'#')][0]||'?',a=el('div','av',isGroup(p)?'👥':ch.toUpperCase()),h=hue(self?me:p),photo=isGroup(p)?'':profileState[self?me:p]?.avatar;
   a.style.background='linear-gradient(135deg,hsl('+h+' 70% 58%),hsl('+((h+40)%360)+' 70% 45%))';
   if(photo){const im=el('img');im.src=photo;im.alt='';a.textContent='';a.append(im)}
-  a.title='Открыть профиль';a.style.cursor='pointer';a.onclick=e=>{e.stopPropagation();profileSheet(self?me:p)};return a;
+  a.title=isGroup(p)?'Управление группой':'Открыть профиль';a.style.cursor='pointer';a.onclick=e=>{e.stopPropagation();if(isGroup(p))groupActions(p);else profileSheet(self?me:p)};return a;
 }
 function fmt(ts){const d=new Date(ts),n=new Date();
   if(d.toDateString()===n.toDateString())return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
@@ -427,7 +430,7 @@ function enter(x,nm){
   try{st=JSON.parse(ls('mm_'+me)||'')}catch(_){st={contacts:{},msgs:{},read:{}}}
   st.contacts=st.contacts||{};st.blocked=st.blocked||{};st.msgs=st.msgs||{};st.read=st.read||{};
   Object.keys(st.msgs).forEach(sortMessages);
-  view={t:'home'};startPeer();loadBlocked();startRelay();api('/presence',{}).catch(()=>{});home();loadProfile(me).then(d=>{profileState[me]=d;if(d.name){myName=d.name;ls('nm',myName)}const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(me,true))}).catch(()=>{});flushAll();try{enablePush(false)}catch(_){}if('serviceWorker' in navigator)getSwRegistration().catch(()=>{});
+  view={t:'home'};startPeer();loadBlocked();loadGroups();startRelay();api('/presence',{}).catch(()=>{});home();loadProfile(me).then(d=>{profileState[me]=d;if(d.name){myName=d.name;ls('nm',myName)}const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(me,true))}).catch(()=>{});flushAll();try{enablePush(false)}catch(_){}if('serviceWorker' in navigator)getSwRegistration().catch(()=>{});
 }
 function startPeer(){
   // Не используем публичный PeerJS Cloud: обмен сообщениями идёт через собственный HTTPS-сервер.
@@ -449,7 +452,7 @@ const inflight={};let es=null,esTimer=null;
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
-  try{const r=await api('/send',{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,videoId:m.videoId||undefined,ts:m.ts});
+  try{const r=await api(isGroup(p)?'/groups/send':'/send',isGroup(p)?{groupId:groupIdOf(p),name:myName,id:m.id,text:m.text}:{to:p,name:myName,id:m.id,text:m.text,replyTo:m.replyTo||undefined,photoId:m.photoId||undefined,audioId:m.audioId||undefined,videoId:m.videoId||undefined,ts:m.ts});
     if(r.ok){const d=await r.json().catch(()=>({}));if(d.ts)m.ts=Number(d.ts)||m.ts;sortMessages(p);if(m.st==='pending')m.st='sent';save();refresh(p)}
     else if(r.status===403){m.st='blocked';save();refresh(p)}
   }catch(_){}finally{delete inflight[m.id]}
@@ -461,9 +464,22 @@ function startRelay(){
     cur.addEventListener('d',ev=>{try{const d=JSON.parse(ev.data);const m=list_(String(d.phone)).find(x=>x.id===d.id);if(m&&m.st!=='read'){m.st='delivered';save();refresh(String(d.phone))}}catch(_){}});
     cur.addEventListener('r',ev=>{try{const d=JSON.parse(ev.data);(d.ids||[]).forEach(id=>{const m=list_(String(d.phone)).find(x=>x.id===id);if(m)m.st='read'});save();refresh(String(d.phone))}catch(_){}});
     cur.onopen=()=>{if(es===cur){status='онлайн';setStatus();flushAll()}};
-    cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo,d.videoId);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}catch(_){}});
+    cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);if(d.groupId){const key='g:'+String(d.groupId);ingestGroup(key,d);refresh(key);api('/ack',{ids:[d.id],from:String(d.from),groupId:String(d.groupId)}).catch(()=>{})}else{ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo,d.videoId);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}}catch(_){}});
     cur.onerror=()=>{if(es===cur){status='нет связи с сервером, переподключение...';setStatus();try{cur.close()}catch(_){}esTimer=setTimeout(startRelay,4000)}};
   }catch(_){esTimer=setTimeout(startRelay,8000)}
+}
+function ingestGroup(key,d){
+  const id=String(d.groupId||'');if(!id)return;
+  groupState[id]=groupState[id]||{id,name:String(d.groupName||'Групповой чат'),members:[]};
+  if(d.groupName)groupState[id].name=String(d.groupName).slice(0,40);
+  const l=list_(key);if(l.some(m=>m.id===String(d.id)&&m.from===String(d.from)))return;
+  l.push({id:String(d.id),from:String(d.from),name:String(d.name||''),text:String(d.text||'').slice(0,1000),groupId:id,ts:+d.ts||Date.now(),st:'in'});sortMessages(key);save();notify(key,(d.name||('+'+d.from))+': '+String(d.text||'').slice(0,120));
+}
+async function loadGroups(){
+  try{const r=await api('/groups/list',{});if(!r.ok)return;const d=await r.json();const active=new Set();
+    (d.groups||[]).forEach(g=>{if(!g||!g.id)return;active.add(String(g.id));groupState[g.id]=g;st.contacts['g:'+g.id]=g.name||'Групповой чат';st.msgs['g:'+g.id]=st.msgs['g:'+g.id]||[]});
+    Object.keys(groupState).forEach(id=>{if(!active.has(id))delete groupState[id]});save();if(view.t==='home')fillHome();
+  }catch(e){console.warn('Не удалось загрузить группы',e)}
 }
 function ingest(p,id,text,ts,name,photoId,audioId,replyTo,videoId){
   const l=list_(p),existing=l.find(m=>m.id===String(id));if(existing){if(ts)existing.ts=Number(ts);if(replyTo)existing.replyTo=replyTo;sortMessages(p);save();return}
@@ -604,7 +620,7 @@ function flushAll(){Object.keys(st.msgs).forEach(trySend)}
 setInterval(()=>{if(me)flushAll()},8000);
 setInterval(()=>{if(me&&!document.hidden){api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p)}},30000);
 function sendMsg(p,text,replyTo=null){
-  if(st.blocked&&st.blocked[p])return;
+  if(!isGroup(p)&&st.blocked&&st.blocked[p])return;
   const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),from:me,text,replyTo:replyTo?{id:String(replyTo.id||''),text:String(replyTo.text||'').slice(0,180)}:null,ts:Date.now(),st:'pending'};
   list_(p).push(m);sortMessages(p);save();refresh(p);trySend(p);
 }
@@ -666,7 +682,7 @@ function home(){
 function fillHome(){
   const l=document.getElementById('list');if(!l)return;l.textContent='';
   const q=chatSearch.trim().toLocaleLowerCase();
-  const all=[...new Set([...Object.keys(st.contacts),...Object.keys(st.msgs)])].map(p=>({p,ms:list_(p)}));
+  const all=[...new Set([...Object.keys(st.contacts),...Object.keys(st.msgs),...Object.keys(groupState).map(id=>'g:'+id)])].filter(p=>!isGroup(p)||groupState[groupIdOf(p)]).map(p=>({p,ms:list_(p)}));
   all.forEach(item=>{const ms=item.ms;item.last=ms.length?ms[ms.length-1]:null;item.lastTs=item.last?.ts||0});
   all.sort((a,b)=>b.lastTs-a.lastTs);
   const ps=[];
@@ -692,7 +708,7 @@ function fillHome(){
     const {p,last,shown,unreadCount}=item,r=el('div','c');r.append(avatar(p));
     const display=shown||last,ci=el('div','ci'),r1=el('div','r1');
     r1.append(el('b','',nameOf(p)),el('span','tm',last?fmt(last.ts):''));
-    const preview=display?(display.from===me?'Вы: ':'')+(display.photoId?'📷 Фото':display.audioId?'🎤 Голосовое сообщение':display.text):'Нет сообщений';
+    const preview=display?(display.from===me?'Вы: ':isGroup(p)?((display.name||('+'+display.from))+': '):'')+(display.photoId?'📷 Фото':display.audioId?'🎤 Голосовое сообщение':display.text):'Нет сообщений';
     const r2=el('div','r2');r2.append(el('span','lm',preview));
     if(unreadCount)r2.append(el('span','bd',String(unreadCount)));
     ci.append(r1,r2);r.append(ci);r.onclick=()=>openChat(p);frag.append(r);
@@ -702,6 +718,7 @@ function fillHome(){
 function addSheet(){
   const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
   const title=el('h3','','Новый контакт');
+  const makeGroup=el('button','btn sec','Создать групповую беседу');makeGroup.onclick=()=>{ov.remove();groupCreateSheet()};
   const num=el('input');num.type='tel';num.placeholder='Номер с кодом страны';
   const nm=el('input');nm.placeholder='Имя (как подписать)';
   const row=el('div','row');const c=el('button','btn sec','Отмена'),ok=el('button','btn','Добавить');row.append(c,ok);
@@ -711,7 +728,7 @@ function addSheet(){
   const pick=el('button','btn sec','Выбрать контакты телефона');
   const hint=el('div','note','Выбери контакты — покажем только тех, кто уже зарегистрирован в мессенджере.');
   const results=el('div');
-  sh.append(title,phoneTitle,num,nm,e,row,bookTitle,pick,hint,results);
+  sh.append(title,makeGroup,phoneTitle,num,nm,e,row,bookTitle,pick,hint,results);
   ov.onclick=ev=>{if(ev.target===ov)ov.remove()};c.onclick=()=>ov.remove();
   ok.onclick=async()=>{const p=digits(num.value);if(p.length<7||p.length>15){e.textContent='Введите полный номер с кодом страны';return}
     if(p===me){e.textContent='Это ваш номер';return}
@@ -766,6 +783,44 @@ function addSheet(){
   };
   app.append(ov);num.focus();
 }
+
+function groupCreateSheet(){
+  const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
+  const title=el('h3','','Новая группа'),name=el('input');name.placeholder='Название группы';name.maxLength=40;
+  const hint=el('div','note','Выберите участников из добавленных контактов Snichat.');
+  const members=el('div'),err=el('div','err'),row=el('div','row'),cancel=el('button','btn sec','Отмена'),create=el('button','btn','Создать');
+  const contacts=Object.keys(st.contacts).filter(p=>validPhone(p)&&p!==me);
+  if(!contacts.length)hint.textContent='Сначала добавьте хотя бы одного пользователя через «＋», затем создайте группу.';
+  contacts.forEach(p=>{const line=el('label','c');const check=el('input');check.type='checkbox';check.value=p;check.style.width='20px';const info=el('div','ci');info.append(el('b','',nameOf(p)),el('div','lm','+'+p));line.append(check,avatar(p),info);members.append(line)});
+  cancel.onclick=()=>ov.remove();
+  create.onclick=async()=>{const selected=[...members.querySelectorAll('input:checked')].map(x=>x.value);if(name.value.trim().length<2){err.textContent='Введите название группы (минимум 2 символа)';return}if(!selected.length){err.textContent='Выберите хотя бы одного участника';return}
+    create.disabled=true;err.textContent='Создаём группу…';
+    try{const r=await api('/groups/create',{name:name.value.trim(),members:selected}),d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Не удалось создать группу');await loadGroups();ov.remove();openChat('g:'+d.group.id)}
+    catch(e){err.textContent=e.message||'Ошибка создания';create.disabled=false}
+  };
+  row.append(cancel,create);sh.append(title,name,hint,members,err,row);ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
+}
+function groupActions(key){
+  const id=groupIdOf(key),g=groupState[id];if(!g)return;
+  const ov=el('div','ov'),sh=el('div','sheet'),err=el('div','err');
+  const title=el('h3','','Группа: '+g.name),count=el('div','note','Участников: '+(g.members||[]).length+'/50');
+  const list=el('div'),owner=g.owner===me;
+  (g.members||[]).forEach(p=>{const line=el('div','c');line.append(avatar(p));const info=el('div','ci');info.append(el('b','',nameOf(p)),el('div','lm',p===g.owner?'Создатель':'+ '+p));line.append(info);
+    if(owner&&p!==me){const remove=el('button','ib','−');remove.title='Удалить участника';remove.onclick=async()=>{remove.disabled=true;try{const r=await api('/groups/manage',{groupId:id,action:'remove',phone:p});if(!r.ok)throw new Error('Не удалось удалить участника');await loadGroups();ov.remove();groupActions(key)}catch(e){err.textContent=e.message;remove.disabled=false}};line.append(remove)}list.append(line)});
+  const close=el('button','btn sec','Закрыть');close.onclick=()=>ov.remove();sh.append(title,count,list);
+  if(owner){
+    const rename=el('input');rename.value=g.name;rename.maxLength=40;rename.placeholder='Название группы';
+    const renameBtn=el('button','btn sec','Сохранить название');renameBtn.onclick=async()=>{try{const r=await api('/groups/manage',{groupId:id,action:'rename',name:rename.value});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Ошибка');await loadGroups();ov.remove();openChat(key)}catch(e){err.textContent=e.message}};
+    const phone=el('input');phone.type='tel';phone.placeholder='Номер нового участника';
+    const add=el('button','btn sec','Добавить участника');add.onclick=async()=>{const p=digits(phone.value);if(p.length<7||p.length>15){err.textContent='Введите номер с кодом страны';return}try{const r=await api('/groups/manage',{groupId:id,action:'add',phone:p});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Ошибка');await loadGroups();ov.remove();groupActions(key)}catch(e){err.textContent=e.message}};
+    sh.append(el('h4','','Управление группой'),rename,renameBtn,phone,add);
+  }else{
+    const leave=el('button','btn sec','Покинуть группу');leave.onclick=async()=>{if(!confirm('Покинуть эту группу?'))return;try{const r=await api('/groups/manage',{groupId:id,action:'leave'});if(!r.ok)throw new Error('Не удалось выйти из группы');ov.remove();delete groupState[id];delete st.contacts[key];save();home()}catch(e){err.textContent=e.message}};
+    sh.append(leave);
+  }
+  sh.append(err,close);ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
+}
+
 function photoRetentionSheet(p,file){
   const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
   const statusLine=el('div','note','Выберите, как долго хранить фотографию в этом чате.');
@@ -831,17 +886,21 @@ async function sendVoiceBlob(p,blob,mime,button){
   finally{if(button){button.textContent='🎤';button.disabled=!!(st.blocked&&st.blocked[p]);button.title='Записать голосовое сообщение (24 часа)'}}
 }
 function openChat(p){
-  view={t:'chat',p};markRead(p);replying=null;app.textContent='';app.removeAttribute('style');loadPresence(p);loadProfile(p).then(()=>{if(view.t==='chat'&&view.p===p){const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(p))}}).catch(()=>{});
+  const group=isGroup(p),g=group?groupState[groupIdOf(p)]:null;
+  view={t:'chat',p};markRead(p);replying=null;app.textContent='';app.removeAttribute('style');
+  if(group){if(!g){loadGroups().then(()=>{if(groupState[groupIdOf(p)])openChat(p)});return}}
+  else{loadPresence(p);loadProfile(p).then(()=>{if(view.t==='chat'&&view.p===p){const h=document.querySelector('.hd'),old=h&&h.querySelector('.av');if(old)old.replaceWith(avatar(p))}}).catch(()=>{});}
   const hd=header();const back=el('button','ib','←');back.onclick=()=>{markRead(p);home()};
   const t=el('div','t');t.append(el('b','',nameOf(p)));
-  t.append(el('small','pl',presenceLabel(p)));
-  const more=el('button','ib','⋮');more.title='Действия с чатом';more.onclick=()=>chatActions(p);
+  t.append(el('small','pl',group?('Участников: '+(g.members||[]).length):presenceLabel(p)));
+  const more=el('button','ib','⋮');more.title='Действия с чатом';more.onclick=()=>group?groupActions(p):chatActions(p);
   hd.append(back,avatar(p),t,more);
   const box=el('div');box.id='msgs';applyBg(box);const replyBox=el('div','reply-preview');replyBox.hidden=true;const bar=el('div','bar');
   replying=null;
   const inp=el('input');inp.placeholder=st.blocked&&st.blocked[p]?'Собеседник заблокирован':'Сообщение';inp.autocomplete='off';const sb=el('button','send','➤');
   if(st.blocked&&st.blocked[p]){inp.disabled=true;sb.disabled=true;mic.disabled=true;}
   const attach=el('button','attach','＋');attach.type='button';attach.title='Отправить фото или видео';
+  if(group){attach.hidden=true;mic.hidden=true;}
   const mic=el('button','mic','🎤');mic.type='button';mic.title='Записать голосовое сообщение (24 часа)';
   let recorder=null,recordStream=null,chunks=[];
   mic.onclick=async()=>{
@@ -874,6 +933,7 @@ function openChat(p){
     close.onclick=()=>{replying=null;document.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));updateReplyPreview()};
     replyBox.append(mark,copy,close);replyBox.hidden=false;
   };
+  if(group){inp.placeholder='Сообщение в группу';}
   app.append(hd,box,emp,replyBox,bar);
   const send=()=>{const v=inp.value.trim();if(!v)return;const quoted=replying;inp.value='';replying=null;updateReplyPreview();document.querySelectorAll('.message-row.reply-selected').forEach(n=>n.classList.remove('reply-selected'));sendMsg(p,v.slice(0,1000),quoted);inp.focus()};
   sb.onclick=send;inp.onkeydown=e=>{if(e.key==='Enter')send()};

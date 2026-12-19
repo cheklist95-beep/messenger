@@ -63,7 +63,7 @@ async function boot(){
   if((process.env.RENDER==='true'||process.env.RENDER_SERVICE_ID)&&!UP)throw new Error('На Render требуется постоянная база Upstash: задайте UPSTASH_URL и UPSTASH_TOKEN');
   if(UP){const v=await up(['GET','mmdb']);if(v)db=JSON.parse(v)}
   else{try{db=JSON.parse(fs.readFileSync(DB,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}}
-  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};db.videos=db.videos||{};db.fcmTokens=db.fcmTokens||{};
+  db.users=db.users||{};db.subs=db.subs||{};db.inbox=db.inbox||{};db.presence=db.presence||{};db.profiles=db.profiles||{};db.blocks=db.blocks||{};db.photos=db.photos||{};db.audios=db.audios||{};db.videos=db.videos||{};db.fcmTokens=db.fcmTokens||{};db.groups=db.groups||{};
   if(Boolean(process.env.VAPID_PUBLIC)!==Boolean(process.env.VAPID_PRIVATE))throw new Error('VAPID_PUBLIC и VAPID_PRIVATE должны задаваться вместе');
   vapidKeys=(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)?{publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE}:((db.vapid&&db.vapid.publicKey&&db.vapid.privateKey)?{publicKey:db.vapid.publicKey,privateKey:db.vapid.privateKey}:webpush.generateVAPIDKeys());
   db.vapid={publicKey:vapidKeys.publicKey};
@@ -359,6 +359,64 @@ const server=http.createServer(async(req,res)=>{
       if(b.blocked){db.blocks[b.me][peer]=Date.now();db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>String(m.from)!==peer)}else delete db.blocks[b.me][peer];
       save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,blocked:!!b.blocked}));return;
     }
+
+    if(u.pathname==='/groups/create'){
+      const name=String(b.name||'').trim().slice(0,40);
+      const members=Array.isArray(b.members)?[...new Set(b.members.map(x=>String(x)).filter(x=>validPhone(x)&&x!==String(b.me)))].slice(0,49):[];
+      if(name.length<2||members.length<1){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Укажите название и хотя бы одного участника'}));return}
+      if(members.some(phone=>!Object.prototype.hasOwnProperty.call(db.users,phone))){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Некоторые участники ещё не зарегистрированы в Snichat'}));return}
+      const id=crypto.randomUUID(),now=Date.now();
+      db.groups[id]={id,name,owner:String(b.me),members:[String(b.me),...members],createdAt:now,updatedAt:now};
+      save();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({group:db.groups[id]}));return;
+    }
+    if(u.pathname==='/groups/list'){
+      const groups=Object.values(db.groups||{}).filter(g=>g&&Array.isArray(g.members)&&g.members.includes(String(b.me)));
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({groups}));return;
+    }
+    if(u.pathname==='/groups/manage'){
+      const id=String(b.groupId||''),g=db.groups[id],action=String(b.action||'');
+      if(!g||!Array.isArray(g.members)||!g.members.includes(String(b.me))){res.writeHead(404).end();return}
+      if(action==='leave'){
+        if(g.owner===String(b.me)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Создатель группы не может выйти'}));return}
+        g.members=g.members.filter(x=>x!==String(b.me));g.updatedAt=Date.now();save();
+        res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,group:g}));return;
+      }
+      if(g.owner!==String(b.me)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Управлять группой может только создатель'}));return}
+      if(action==='rename'){
+        const name=String(b.name||'').trim().slice(0,40);
+        if(name.length<2){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Название должно содержать хотя бы 2 символа'}));return}
+        g.name=name;
+      }else if(action==='add'){
+        const phone=String(b.phone||'');
+        if(!validPhone(phone)||!Object.prototype.hasOwnProperty.call(db.users,phone)){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Пользователь не найден в Snichat'}));return}
+        if(!g.members.includes(phone)){if(g.members.length>=50){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'В группе максимум 50 участников'}));return}g.members.push(phone)}
+      }else if(action==='remove'){
+        const phone=String(b.phone||'');
+        if(phone===g.owner){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя удалить создателя группы'}));return}
+        g.members=g.members.filter(x=>x!==phone);
+      }else{res.writeHead(400).end();return}
+      g.updatedAt=Date.now();save();
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,group:g}));return;
+    }
+    if(u.pathname==='/groups/send'){
+      const id=String(b.groupId||''),g=db.groups[id],from=String(b.me||''),text=typeof b.text==='string'?b.text.slice(0,1000):'';
+      if(!g||!Array.isArray(g.members)||!g.members.includes(from)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Вы больше не состоите в этой группе'}));return}
+      if(!b.id||!text.trim()){res.writeHead(400).end();return}
+      if(!limited('group-send|'+from,120,60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком часто отправляете сообщения. Подождите минуту.'}));return}
+      lastMessageTs=Math.max(Date.now(),lastMessageTs+1);
+      const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,groupId:id,groupName:g.name,ts:lastMessageTs};
+      for(const to of g.members){
+        if(to===from)continue;
+        const box=db.inbox[to]=db.inbox[to]||[];
+        if(!box.some(x=>x.id===m.id&&x.from===from&&x.groupId===id)){
+          box.push(m);if(box.length>300)box.shift();
+          (live[to]||[]).forEach(r=>r.write('event: m\\ndata: '+JSON.stringify(m)+'\\n\\n'));
+          pushTo(to,m);
+        }
+      }
+      save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,ts:m.ts}));return;
+    }
+
     if(u.pathname==='/send'){
       const to=String(b.to||''),from=String(b.me||'');
       if(!validPhone(to)||(!b.photoId&&!b.audioId&&!b.videoId&&typeof b.text!=='string')||!b.id){res.writeHead(400).end();return}
@@ -372,8 +430,8 @@ const server=http.createServer(async(req,res)=>{
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
         (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,ts:m.ts}));return}
-    if(u.pathname==='/ack'){const ids=new Set((b.ids||[]).map(String));const from=String(b.from||'');db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!ids.has(m.id));if(validPhone(from)){(live[from]||[]).forEach(r=>ids.forEach(id=>r.write('event: d\ndata: '+JSON.stringify({phone:b.me,id})+'\n\n')))}save();res.end('ok');return}
-    if(u.pathname==='/read'){const phone=String(b.phone||''),ids=(Array.isArray(b.ids)?b.ids:[]).map(String).slice(0,200);if(validPhone(phone)&&ids.length){(live[phone]||[]).forEach(r=>r.write('event: r\ndata: '+JSON.stringify({phone:b.me,ids})+'\n\n'))}res.end('ok');return}
+    if(u.pathname==='/ack'){const ids=new Set((b.ids||[]).map(String));const from=String(b.from||''),groupId=String(b.groupId||'');db.inbox[b.me]=(db.inbox[b.me]||[]).filter(m=>!(ids.has(m.id)&&(groupId?m.groupId===groupId:!m.groupId&&String(m.from)===from)));if(validPhone(from)){(live[from]||[]).forEach(r=>ids.forEach(id=>r.write('event: d\ndata: '+JSON.stringify({phone:groupId?'g:'+groupId:b.me,id})+'\n\n')))}save();res.end('ok');return}
+    if(u.pathname==='/read'){const phone=String(b.phone||''),ids=(Array.isArray(b.ids)?b.ids:[]).map(String).slice(0,200);if(phone.startsWith('g:')){const g=db.groups[phone.slice(2)];if(g&&g.members.includes(String(b.me))){g.members.filter(x=>x!==String(b.me)).forEach(member=>(live[member]||[]).forEach(r=>r.write('event: r\ndata: '+JSON.stringify({phone,ids})+'\n\n')))}}else if(validPhone(phone)&&ids.length){(live[phone]||[]).forEach(r=>r.write('event: r\ndata: '+JSON.stringify({phone:b.me,ids})+'\n\n'))}res.end('ok');return}
     if(u.pathname==='/sub'){if(b.sub&&b.sub.endpoint){db.subs[b.me]=b.sub;save()}res.end('ok');return}
     res.writeHead(404).end();return;
   }
