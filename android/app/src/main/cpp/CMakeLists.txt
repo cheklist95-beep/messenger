@@ -25,6 +25,10 @@ target_compile_options(snichat_byedpi PRIVATE
     -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
     -Wno-unused-variable -Wno-sign-compare
 )
+target_link_options(snichat_byedpi PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384"
+)
 
 find_library(android-log-lib log)
 target_link_libraries(snichat_byedpi PRIVATE ${android-log-lib})
