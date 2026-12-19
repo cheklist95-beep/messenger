@@ -310,6 +310,11 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
   .bar .send{width:36px;min-width:36px;flex-basis:36px;margin-right:2px}
   .bar input:not([type=file]){padding-left:7px;padding-right:7px;font-size:14px}
 }
+.reply-quote{cursor:pointer;transition:background .18s ease,transform .18s ease}
+.reply-quote:active{transform:scale(.985);background:rgba(126,157,255,.24)}
+.reply-quote:focus-visible{outline:2px solid #91aaff;outline-offset:2px}
+.message-row.reply-target-flash .m{animation:replyTargetFlash 1.5s ease}
+@keyframes replyTargetFlash{0%,100%{filter:none;box-shadow:0 5px 18px rgba(0,0,0,.17)}18%,58%{filter:brightness(1.45);box-shadow:0 0 0 3px rgba(145,177,255,.8),0 0 30px rgba(105,145,255,.8)}}
 </style>
 </head>
 <body>
@@ -878,6 +883,27 @@ function fillChat(){
       const quotedText=String(m.replyTo.text||original?.text||(original?.photoId?'📷 Фото':original?.audioId?'🎤 Голосовое сообщение':'Сообщение'));
       const quote=el('div','reply-quote');
       quote.append(el('b','',original?(original.from===me?'Вы':nameOf(p)):'Ответ на сообщение'),el('span','',quotedText||'Сообщение'));
+      if(original){
+        quote.dataset.replyTargetId=String(original.id);
+        quote.setAttribute('role','button');
+        quote.setAttribute('tabindex','0');
+        quote.setAttribute('aria-label','Перейти к исходному сообщению');
+        const jumpToOriginal=()=>{
+          const target=Array.from(box.querySelectorAll('.message-row')).find(node=>node.dataset.messageId===String(original.id));
+          if(!target)return;
+          const boxRect=box.getBoundingClientRect(),targetRect=target.getBoundingClientRect();
+          const top=box.scrollTop+targetRect.top-boxRect.top-(box.clientHeight-target.offsetHeight)/2;
+          box.scrollTo({top:Math.max(0,top),behavior:'smooth'});
+          target.classList.remove('reply-target-flash');
+          void target.offsetWidth;
+          target.classList.add('reply-target-flash');
+          setTimeout(()=>target.classList.remove('reply-target-flash'),1500);
+        };
+        quote.addEventListener('click',jumpToOriginal);
+        quote.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();jumpToOriginal()}});
+      }else{
+        quote.title='Исходное сообщение больше не загружено в этой переписке';
+      }
       x.append(quote);
     }
     if(m.audioId){
