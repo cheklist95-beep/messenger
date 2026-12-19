@@ -16,6 +16,8 @@ async function sb(path,options={}){
   return data;
 }
 const chatKey=(a,b)=>[String(a),String(b)].sort().join('_');
+const groupChatKey=id=>'group_'+String(id);
+const groupMember=(id,phone)=>{const g=db.groups&&db.groups[String(id)];return !!(g&&Array.isArray(g.members)&&g.members.includes(String(phone)))};
 async function cleanupPhotos(){
   if(!SB||!SBK)return;
   const now=Date.now(),expired=Object.values(db.photos||{}).filter(p=>p&&p.expiresAt&&p.expiresAt<=now&&p.path);
@@ -398,13 +400,35 @@ const server=http.createServer(async(req,res)=>{
       g.updatedAt=Date.now();save();
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,group:g}));return;
     }
+    if(u.pathname==='/groups/media/prepare'){
+      const gid=String(b.groupId||''),from=String(b.me||''),kind=String(b.kind||''),mime=String(b.mime||''),size=Number(b.size)||0,retention=['week','day','permanent'].includes(b.retention)?b.retention:'day';
+      if(!groupMember(gid,from)){res.writeHead(403).end();return}
+      if(!SB||!SBK){res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Хранилище медиа не настроено'}));return}
+      const rules={photo:{bucket:PHOTO_BUCKET,store:db.photos,max:8*1024*1024,ok:/^image\/(jpeg|png|webp|gif)$/i,ext:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}},video:{bucket:PHOTO_BUCKET,store:db.videos,max:50*1024*1024,ok:/^video\/(mp4|webm|quicktime|3gpp|x-m4v)$/i,ext:{'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','video/3gpp':'3gp','video/x-m4v':'m4v'}},audio:{bucket:AUDIO_BUCKET,store:db.audios,max:15*1024*1024,ok:/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a)(;.*)?$/i,ext:null}};
+      const rule=rules[kind];if(!rule||!rule.ok.test(mime)||size<1||size>rule.max){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Неподдерживаемый формат или размер файла'}));return}
+      const ext=kind==='audio'?(/mp4|m4a/.test(mime)?'m4a':/ogg/.test(mime)?'ogg':/mpeg/.test(mime)?'mp3':/wav/.test(mime)?'wav':'webm'):rule.ext[mime];
+      const id=crypto.randomUUID(),now=Date.now(),path=groupChatKey(gid)+'/'+kind+'s/'+id+'.'+ext,expiresAt=kind==='audio'?now+86400000:kind==='photo'&&retention==='permanent'?null:now+(retention==='week'?7:1)*86400000;
+      try{const signed=await sb('/object/upload/sign/'+rule.bucket+'/'+path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});let uploadUrl=String(signed.url||'');if(!uploadUrl)throw new Error('No upload URL');if(!/^https?:\/\//i.test(uploadUrl))uploadUrl=SB+'/storage/v1'+(uploadUrl.startsWith('/')?uploadUrl:'/'+uploadUrl);if(signed.token&&!uploadUrl.includes('token='))uploadUrl+=(uploadUrl.includes('?')?'&':'?')+'token='+encodeURIComponent(signed.token);
+      rule.store[id]={id,path,chat:groupChatKey(gid),groupId:gid,from,mime:mime.split(';')[0],size,retention,createdAt:now,expiresAt,uploaded:false};save();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({id,uploadUrl}));return}catch(e){res.writeHead(502).end(JSON.stringify({error:'Не удалось подготовить загрузку'}));console.log('group media prepare:',e.message);return}
+    }
+    if(u.pathname==='/groups/media/complete'){
+      const gid=String(b.groupId||''),from=String(b.me||''),id=String(b.id||''),kind=String(b.kind||''),store=kind==='photo'?db.photos:kind==='video'?db.videos:kind==='audio'?db.audios:null,asset=store&&store[id];
+      if(!groupMember(gid,from)||!asset||asset.groupId!==gid||asset.from!==from){res.writeHead(404).end();return}asset.uploaded=true;asset.uploadedAt=Date.now();save();res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,id}));return
+    }
+    if(u.pathname==='/groups/media/url'){
+      const gid=String(b.groupId||''),who=String(b.me||''),id=String(b.id||''),kind=String(b.kind||''),store=kind==='photo'?db.photos:kind==='video'?db.videos:kind==='audio'?db.audios:null,asset=store&&store[id];
+      if(!groupMember(gid,who)||!asset||!asset.uploaded||asset.groupId!==gid||asset.expiresAt&&asset.expiresAt<=Date.now()){res.writeHead(404).end();return}
+      const bucket=kind==='audio'?AUDIO_BUCKET:PHOTO_BUCKET;try{const signed=await sb('/object/sign/'+bucket+'/'+asset.path.split('/').map(encodeURIComponent).join('/'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})});const raw=String(signed.signedURL||signed.signedUrl||''),url=/^https?:\/\//i.test(raw)?raw:SB+'/storage/v1'+(raw.startsWith('/')?raw:'/'+raw);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({url}));return}catch(e){res.writeHead(502).end();console.log('group media url:',e.message);return}
+    }
     if(u.pathname==='/groups/send'){
       const id=String(b.groupId||''),g=db.groups[id],from=String(b.me||''),text=typeof b.text==='string'?b.text.slice(0,1000):'';
       if(!g||!Array.isArray(g.members)||!g.members.includes(from)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Вы больше не состоите в этой группе'}));return}
-      if(!b.id||!text.trim()){res.writeHead(400).end();return}
+      const media=['photoId','videoId','audioId'].filter(k=>b[k]);if(media.length>1){res.writeHead(400).end();return}
+      for(const k of media){const store=k==='photoId'?db.photos:k==='videoId'?db.videos:db.audios,asset=store&&store[String(b[k])];if(!asset||!asset.uploaded||asset.groupId!==id||asset.from!==from||asset.expiresAt&&asset.expiresAt<=Date.now()){res.writeHead(400).end();return}}
+      if(!b.id||(!text.trim()&&!media.length)){res.writeHead(400).end();return}
       if(!limited('group-send|'+from,120,60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком часто отправляете сообщения. Подождите минуту.'}));return}
       lastMessageTs=Math.max(Date.now(),lastMessageTs+1);
-      const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,groupId:id,groupName:g.name,ts:lastMessageTs};
+      const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,photoId:b.photoId||null,videoId:b.videoId||null,audioId:b.audioId||null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,groupId:id,groupName:g.name,ts:lastMessageTs};
       for(const to of g.members){
         if(to===from)continue;
         const box=db.inbox[to]=db.inbox[to]||[];
