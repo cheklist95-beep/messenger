@@ -831,7 +831,7 @@ function fillChat(){
       x.append(im);
     }else x.append(document.createTextNode(m.text||''));
     x.append(el('i','',d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.from===me?(m.st==='read'?'  ✓✓':m.st==='delivered'?'  ✓✓':m.st==='sent'?'  ✓':'  ⏳'):'')));
-    let swipeX=0,swipeY=0;row.addEventListener('pointerdown',e=>{swipeX=e.clientX;swipeY=e.clientY},{passive:true});row.addEventListener('pointerup',e=>{const dx=e.clientX-swipeX,dy=e.clientY-swipeY;if(dx< -55&&Math.abs(dx)>Math.abs(dy)*1.35){replying={id:m.id,text:m.text|| (m.photoId?'Фото':m.audioId?'Голосовое сообщение':'Сообщение')};const inp=document.querySelector('.bar input');if(inp){inp.focus();inp.placeholder='Ответ на: '+replying.text.slice(0,35)}}},{passive:true});
+    let swipeX=0,swipeY=0,swipeActive=false;const startSwipe=e=>{swipeX=e.clientX;swipeY=e.clientY;swipeActive=true;try{row.setPointerCapture(e.pointerId)}catch(_){}};const endSwipe=e=>{if(!swipeActive)return;swipeActive=false;const dx=e.clientX-swipeX,dy=e.clientY-swipeY;if(dx< -55&&Math.abs(dx)>Math.abs(dy)*1.25){replying={id:m.id,text:m.text|| (m.photoId?'Фото':m.audioId?'Голосовое сообщение':'Сообщение')};const inp=document.querySelector('.bar input');if(inp){inp.placeholder='Ответ на: '+replying.text.slice(0,35);inp.focus()}}};row.addEventListener('pointerdown',startSwipe);row.addEventListener('pointerup',endSwipe);row.addEventListener('pointercancel',()=>{swipeActive=false});
     row.append(x);frag.append(row);
   });
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
@@ -839,13 +839,15 @@ function fillChat(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!es||es.readyState===2)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
+function showSessionRetry(message){app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub',message),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)}
 applyTheme();
 // Автовход только на этом устройстве: используется сохранённый локально токен сессии.
 // На другом устройстве токена нет, поэтому потребуется номер и пароль.
 (function(){const x=ls('me'),n=ls('nm'),saved=ls('tok');if(x&&n&&saved&&ls('auto')==='1'){
   fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,tok:saved})})
-    .then(r=>{if(r.ok){enter(x,n);return}ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');})
-    .catch(()=>{app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub','Нет связи с сервером. Сохранённый вход не удалён.'),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)});
+    .then(async r=>{if(r.ok){enter(x,n);return}let d={};try{d=await r.json()}catch(_){}if(r.status===403&&d.error==='Сессия недействительна'){ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');return}showSessionRetry('Сервер временно не подтвердил вход. Сохранённая сессия не удалена.');})
+    .catch(()=>showSessionRetry('Нет связи с сервером. Сохранённый вход не удалён.'));
+
 }else login()})();
 </script>
 </body>
