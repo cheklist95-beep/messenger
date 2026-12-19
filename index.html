@@ -279,7 +279,8 @@ const save=()=>ls('mm_'+me,JSON.stringify(st));
 const nameOf=p=>st.contacts[p]||('+'+p);
 const profileState={};
 const list_=p=>st.msgs[p]||(st.msgs[p]=[]);
-function sortMessages(p){list_(p).sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id||'').localeCompare(String(b.id||'')));}
+function messageTime(m){let t=Number(m&&m.ts)||0;if(t>0&&t<1000000000000)t*=1000;return t}
+function sortMessages(p){list_(p).forEach(m=>{const t=messageTime(m);if(t)m.ts=t});list_(p).sort((a,b)=>messageTime(a)-messageTime(b)||String(a.id||'').localeCompare(String(b.id||'')));}
 const lastTs=p=>{const l=list_(p);return l.length?l[l.length-1].ts:0};
 const unread=p=>list_(p).filter(m=>m.st==='in'&&m.ts>(st.read[p]||0)).length;
 function markRead(p){const incoming=list_(p).filter(m=>m.from===p&&m.id),ids=incoming.filter(m=>m.ts>(st.read[p]||0)).map(m=>m.id);const newest=incoming.reduce((n,m)=>Math.max(n,Number(m.ts)||0),st.read[p]||0);st.read[p]=newest;save();if(ids.length)api('/read',{phone:p,ids}).catch(()=>{})}
