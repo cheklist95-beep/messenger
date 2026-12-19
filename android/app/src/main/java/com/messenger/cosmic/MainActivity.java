@@ -22,6 +22,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -52,6 +54,32 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
+    private final Handler connectionHandler = new Handler(Looper.getMainLooper());
+    private int connectionRetryCount = 0;
+    private boolean connectionRetryScheduled = false;
+    private static final int MAX_CONNECTION_RETRIES = 5;
+    private static final long[] CONNECTION_RETRY_DELAYS_MS = {1000L, 2000L, 4000L, 8000L, 15000L};
+
+    private void cancelConnectionRetry() {
+        connectionHandler.removeCallbacksAndMessages(null);
+        connectionRetryScheduled = false;
+    }
+
+    private void scheduleConnectionRetry(String details) {
+        if (isFinishing() || webView == null || connectionRetryScheduled) return;
+        if (connectionRetryCount >= MAX_CONNECTION_RETRIES) {
+            showConnectionError(details);
+            return;
+        }
+        final int attempt = connectionRetryCount++;
+        final long delay = CONNECTION_RETRY_DELAYS_MS[attempt];
+        connectionRetryScheduled = true;
+        connectionHandler.postDelayed(() -> {
+            connectionRetryScheduled = false;
+            if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
+        }, delay);
+    }
+
 
     private class NativePushBridge {
         @JavascriptInterface public void requestContacts() {
@@ -68,6 +96,8 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void retryConnection() {
             runOnUiThread(() -> {
+                cancelConnectionRetry();
+                connectionRetryCount = 0;
                 if (webView != null) webView.loadUrl(APP_URL);
             });
         }
@@ -268,7 +298,7 @@ public class MainActivity extends Activity {
                 super.onReceivedError(view, request, error);
                 if (request.isForMainFrame()) {
                     String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
-                    showConnectionError(description);
+                    scheduleConnectionRetry(description);
                 }
             }
 
@@ -276,7 +306,7 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
                 if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
-                    showConnectionError(description);
+                    scheduleConnectionRetry(description);
                 }
             }
 
@@ -284,20 +314,31 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request.isForMainFrame()) {
-                    showConnectionError("Ошибка сервера: HTTP " + response.getStatusCode());
+                    int status = response.getStatusCode();
+                    if (status >= 500 || status == 408 || status == 429) {
+                        scheduleConnectionRetry("Сервер временно недоступен: HTTP " + status);
+                    } else {
+                        cancelConnectionRetry();
+                        showConnectionError("Ошибка сервера: HTTP " + status);
+                    }
                 }
             }
 
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+                cancelConnectionRetry();
                 showConnectionError("Не удалось проверить защищённое соединение.");
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url != null && url.startsWith(APP_URL)) refreshFcmToken();
+                if (url != null && url.startsWith(APP_URL)) {
+                    cancelConnectionRetry();
+                    connectionRetryCount = 0;
+                    refreshFcmToken();
+                }
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -394,6 +435,7 @@ public class MainActivity extends Activity {
         // Always reload the app URL when Android recreates the Activity.
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
+        connectionRetryCount = 0;
         webView.loadUrl(APP_URL);
     }
 
@@ -439,6 +481,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
+        cancelConnectionRetry();
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
