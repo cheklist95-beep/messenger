@@ -971,7 +971,7 @@ async function openPhotoViewer(id){
   document.addEventListener('keydown',esc);app.append(ov);
   try{
     let url=photoUrlCache[id];
-    if(!url){const r=await api(isGroup(p)?'/groups/media/url':'/photos/url',isGroup(p)?{groupId:groupIdOf(p),kind:'photo',id}:{id});if(!r.ok)throw new Error('Не удалось открыть фотографию');const d=await r.json();url=d.url;photoUrlCache[id]=url}
+    if(!url){const r=await api(isGroup(view.p)?'/groups/media/url':'/photos/url',isGroup(view.p)?{groupId:groupIdOf(view.p),kind:'photo',id}:{id});if(!r.ok)throw new Error('Не удалось открыть фотографию');const d=await r.json();url=d.url;photoUrlCache[id]=url}
     im.src=url;note.remove();
   }catch(e){note.textContent='Не удалось загрузить фотографию'}
 }
