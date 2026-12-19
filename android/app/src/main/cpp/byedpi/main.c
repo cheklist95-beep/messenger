@@ -1408,6 +1408,21 @@ int init(void)
 }
 
 
+void ciadpi_reset_state(void)
+{
+    memset(&params, 0, sizeof(params));
+    params.await_int = 10;
+    params.ipv6 = 1;
+    params.resolve = 1;
+    params.udp = 1;
+    params.max_open = 512;
+    params.bfsize = 16384;
+    params.baddr.in6.sin6_family = AF_INET6;
+    params.laddr.in.sin_family = AF_INET;
+    params.debug = 0;
+    optind = 1;
+}
+
 int ciadpi_main(int argc, char **argv) 
 {
     #ifdef _WIN32
