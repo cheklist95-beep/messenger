@@ -471,7 +471,7 @@ function stopTyping(p){const k=typingKey(p);if(typingTimers[k])clearTimeout(typi
 function handleTypingEvent(d){
  const p=d.groupId?'g:'+String(d.groupId):String(d.from||'');if(!p||d.from===me)return;
  const k=typingKey(p);if(!d.active){delete typingPeers[k]?.[String(d.from)];}else{typingPeers[k]=typingPeers[k]||{};typingPeers[k][String(d.from)]={name:String(d.name||('+'+d.from)),until:Date.now()+4500};}
- if(view.t==='chat'&&view.p===p)updateTypingLabel(p);
+ if(view.t==='chat'&&view.p===p){updateTypingLabel(p);setTimeout(()=>updateTypingLabel(p),4600);}
 }
 function updateTypingLabel(p){
  if(view.t!=='chat'||view.p!==p)return;const small=document.querySelector('.hd .pl');if(!small)return;
