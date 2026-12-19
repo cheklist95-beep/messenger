@@ -863,8 +863,7 @@ async function openPhotoViewer(id){
   sh.style.cssText='width:100%;max-width:900px;height:100%;display:flex;flex-direction:column;gap:12px;background:transparent;box-shadow:none;padding:0';
   const top=el('div');top.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:10px';
   const close=el('button','','Закрыть');close.type='button';close.onclick=()=>ov.remove();
-  const save=el('a','','Сохранить в галерею');save.style.cssText='display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:12px;background:var(--accent,#526dff);color:white;text-decoration:none;font-weight:600;';save.setAttribute('download','snichat-photo.jpg');save.hidden=true;save.addEventListener('click',e=>{if(window.SnichatNativePush&&typeof window.SnichatNativePush.savePhotoToGallery==='function'){e.preventDefault();window.SnichatNativePush.savePhotoToGallery(save.href)}});
-  top.append(save,close);
+  top.append(close);
   const stage=el('div');stage.style.cssText='flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden';
   const im=el('img');im.alt='Фотография';im.style.cssText='max-width:100%;max-height:100%;object-fit:contain;border-radius:10px';
   const note=el('div','note','Загрузка фотографии…');stage.append(im,note);sh.append(top,stage);ov.append(sh);
@@ -874,7 +873,7 @@ async function openPhotoViewer(id){
   try{
     let url=photoUrlCache[id];
     if(!url){const r=await api('/photos/url',{id});if(!r.ok)throw new Error('Не удалось открыть фотографию');const d=await r.json();url=d.url;photoUrlCache[id]=url}
-    im.src=url;note.remove();save.href=url+(url.includes('?')?'&':'?')+'download=snichat-photo.jpg';save.hidden=false;
+    im.src=url;note.remove();
   }catch(e){note.textContent='Не удалось загрузить фотографию'}
 }
 function fillChat(){
