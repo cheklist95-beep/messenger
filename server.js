@@ -442,7 +442,7 @@ const server=http.createServer(async(req,res)=>{
       lastMessageTs=Math.max(Date.now(),lastMessageTs+1);
       const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,photoId:b.photoId||null,videoId:b.videoId||null,audioId:b.audioId||null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,groupId:id,groupName:g.name,ts:lastMessageTs};
       const historyKey=JSON.stringify(['g:'+id,from,m.id]);
-      if(!db.messageHistory[historyKey])db.messageHistory[historyKey]={chat:'g:'+id,from,id:m.id,text:m.text,ts:m.ts,deleted:false};
+      if(!db.messageHistory[historyKey])db.messageHistory[historyKey]={chat:'g:'+id,from,id:m.id,text:m.text,photoId:m.photoId,videoId:m.videoId,audioId:m.audioId,ts:m.ts,deleted:false};
       for(const to of g.members){
         if(to===from)continue;
         const box=db.inbox[to]=db.inbox[to]||[];
@@ -465,7 +465,7 @@ const server=http.createServer(async(req,res)=>{
       if((db.blocks[from]&&db.blocks[from][to])||(db.blocks[to]&&db.blocks[to][from])){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Нельзя отправить сообщение этому контакту'}));return}
       lastMessageTs=Math.max(Date.now(),lastMessageTs+1);const m={from:b.me,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text:typeof b.text==='string'?b.text.slice(0,4000):'',photoId:b.photoId?String(b.photoId):null,audioId:b.audioId?String(b.audioId):null,videoId:b.videoId?String(b.videoId):null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,ts:lastMessageTs};
       const historyKey=JSON.stringify([chatKey(from,to),from,m.id]);
-      if(!db.messageHistory[historyKey])db.messageHistory[historyKey]={chat:chatKey(from,to),from,id:m.id,text:m.text,ts:m.ts,deleted:false};
+      if(!db.messageHistory[historyKey])db.messageHistory[historyKey]={chat:chatKey(from,to),from,id:m.id,text:m.text,photoId:m.photoId,videoId:m.videoId,audioId:m.audioId,ts:m.ts,deleted:false};
       const box=db.inbox[to]=db.inbox[to]||[];
       if(!box.some(x=>x.id===m.id&&x.from===m.from)){box.push(m);if(box.length>200)box.shift();save();
         (live[to]||[]).forEach(r=>r.write('event: m\ndata: '+JSON.stringify(m)+'\n\n'));pushTo(to,m)}
