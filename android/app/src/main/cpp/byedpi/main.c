@@ -420,7 +420,7 @@ static int get_addr_ifname(const char *name, union sockaddr_u *addr)
 {
     int err = -1, prefer_family = addr->sa.sa_family;
 
-    #ifndef _WIN32
+    #if !defined(_WIN32) && !defined(__ANDROID__)
     struct ifaddrs *ifap, *ifa;
     
     if (getifaddrs(&ifap) || !ifap) {
@@ -444,6 +444,15 @@ static int get_addr_ifname(const char *name, union sockaddr_u *addr)
         char *e = 0;
         addr->in6.sin6_scope_id = strtol(name, &e, 10);
         if (!*e) {
+            err = 0;
+        }
+    }
+    #elif defined(__ANDROID__)
+    if (prefer_family == AF_INET6) {
+        char *e = 0;
+        long scope = strtol(name, &e, 10);
+        if (name[0] && *e == 0 && scope >= 0) {
+            addr->in6.sin6_scope_id = (uint32_t)scope;
             err = 0;
         }
     }
