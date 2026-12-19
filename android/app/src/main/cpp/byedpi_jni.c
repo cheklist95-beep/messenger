@@ -10,6 +10,7 @@ int ciadpi_main(int argc, char **argv);
 void ciadpi_reset_state(void);
 void ciadpi_request_stop(void);
 void ciadpi_reset_listener(void);
+bool ciadpi_is_stopping(void);
 
 static pthread_t engine_thread;
 static pthread_mutex_t engine_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -54,13 +55,13 @@ Java_com_messenger_cosmic_MainActivity_startByeDpiNative(
 
     pthread_mutex_lock(&engine_mutex);
     int wait_attempts = 0;
-    while (engine_started && !engine_stopped && ciadpi_stop_requested && wait_attempts < 100) {
+    while (engine_started && !engine_stopped && ciadpi_is_stopping() && wait_attempts < 100) {
         pthread_mutex_unlock(&engine_mutex);
         usleep(50000);
         wait_attempts++;
         pthread_mutex_lock(&engine_mutex);
     }
-    if (engine_started && !engine_stopped && ciadpi_stop_requested) {
+    if (engine_started && !engine_stopped && ciadpi_is_stopping()) {
         pthread_mutex_unlock(&engine_mutex);
         return JNI_FALSE;
     }
