@@ -19,6 +19,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.Proxy;
 import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,6 +67,13 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     private volatile boolean psiphonEnabled = false;
     private volatile boolean psiphonConnected = false;
     private volatile boolean activityDestroyed = false;
+    private volatile boolean byedpiStarted = false;
+    private volatile boolean byedpiEnabled = false;
+    private final AtomicInteger byedpiHttpProxyPort = new AtomicInteger(0);
+    private Socks5HttpProxyBridge byedpiBridge;
+
+    private static native boolean startByeDpiNative(int port);
+    private static native void stopByeDpiNative();
     private final Executor mainExecutor = command -> runOnUiThread(command);
 
     private class NativePushBridge {
@@ -114,7 +122,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
             if (!"https".equalsIgnoreCase(parsed.getProtocol()) || !host.endsWith(".supabase.co")) {
                 throw new IllegalArgumentException("Недопустимый адрес фотографии");
             }
-            int proxyPort = psiphonEnabled ? psiphonHttpProxyPort.get() : 0;
+            int proxyPort = activeHttpProxyPort();
             HttpURLConnection connection;
             if (proxyPort > 0) {
                 connection = (HttpURLConnection) parsed.openConnection(new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", proxyPort)));
@@ -293,9 +301,73 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
         } catch (Exception e) { return false; }
     }
 
+    private int activeHttpProxyPort() {
+        if (psiphonEnabled) return psiphonHttpProxyPort.get();
+        if (byedpiEnabled) return byedpiHttpProxyPort.get();
+        return 0;
+    }
+
+    private void startByeDpi() {
+        if (webView == null || activityDestroyed) return;
+        showTunnelStatus("Запускаем локальный сетевой модуль…");
+        new Thread(() -> {
+            boolean started = false;
+            try {
+                started = startByeDpiNative(1080);
+                if (!started) throw new IllegalStateException("Нативный модуль не запустился");
+                byedpiStarted = true;
+
+                boolean ready = false;
+                for (int attempt = 0; attempt < 40 && !activityDestroyed; attempt++) {
+                    try (Socket socket = new Socket()) {
+                        socket.connect(new InetSocketAddress("127.0.0.1", 1080), 250);
+                        ready = true;
+                        break;
+                    } catch (Exception ignored) {
+                        Thread.sleep(250);
+                    }
+                }
+                if (!ready) throw new IllegalStateException("Локальный SOCKS5-прокси не открыл порт");
+
+                Socks5HttpProxyBridge bridge = new Socks5HttpProxyBridge(1080);
+                int httpPort = bridge.start();
+                byedpiBridge = bridge;
+                byedpiHttpProxyPort.set(httpPort);
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    throw new IllegalStateException("Android System WebView не поддерживает локальный прокси");
+                }
+
+                ProxyConfig proxy = new ProxyConfig.Builder()
+                        .addProxyRule("127.0.0.1:" + httpPort)
+                        .build();
+                ProxyController.getInstance().setProxyOverride(proxy, mainExecutor, () -> {
+                    if (activityDestroyed || webView == null) return;
+                    byedpiEnabled = true;
+                    webView.loadUrl(APP_URL);
+                });
+            } catch (Exception | UnsatisfiedLinkError e) {
+                if (byedpiBridge != null) {
+                    byedpiBridge.close();
+                    byedpiBridge = null;
+                }
+                byedpiHttpProxyPort.set(0);
+                byedpiEnabled = false;
+                if (started) stopByeDpiNative();
+                runOnUiThread(() -> {
+                    if (activityDestroyed || webView == null) return;
+                    android.util.Log.e("SnichatByeDPI", "Local proxy startup failed", e);
+                    showConnectionError("Не удалось запустить локальный сетевой модуль. Проверяем прямое подключение…");
+                    webView.postDelayed(() -> {
+                        if (!activityDestroyed && webView != null) webView.loadUrl(APP_URL);
+                    }, 1200);
+                });
+            }
+        }, "snichat-byedpi-start").start();
+    }
+
     private void startPsiphonIfConfigured() {
         psiphonEnabled = hasPsiphonConfig();
-        if (!psiphonEnabled) { webView.loadUrl(APP_URL); return; }
+        if (!psiphonEnabled) { startByeDpi(); return; }
         showTunnelStatus("Snichat подключается к защищённому соединению…");
         psiphonTunnel = PsiphonTunnel.newPsiphonTunnel(this);
         new Thread(() -> {
@@ -326,6 +398,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     }
 
     private void retryConnection() {
+        if (byedpiEnabled) { if (webView != null) webView.loadUrl(APP_URL); return; }
         if (psiphonEnabled && psiphonTunnel != null) {
             if (psiphonConnected) { if (webView != null) webView.loadUrl(APP_URL); return; }
             showTunnelStatus("Восстанавливаем защищённое соединение…");
@@ -388,8 +461,8 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
                     return;
                 }
                 String cookies = CookieManager.getInstance().getCookie(url);
-                if (psiphonEnabled && psiphonHttpProxyPort.get() > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Toast.makeText(this, "Загрузка через защищённое соединение началась", Toast.LENGTH_SHORT).show();
+                if (activeHttpProxyPort() > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Toast.makeText(this, "Загрузка через локальное соединение началась", Toast.LENGTH_SHORT).show();
                     new Thread(() -> downloadThroughPsiphon(url, userAgent, cookies, contentDisposition, mimeType),
                             "snichat-proxied-download").start();
                     return;
@@ -539,7 +612,7 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
             }
         });
 
-        // A provider-issued config enables the embedded tunnel. Without it, preserve the current direct connection.
+        // Prefer provider-configured Psiphon; otherwise try the on-device ByeDPI SOCKS proxy.
         startPsiphonIfConfigured();
     }
 
@@ -591,6 +664,14 @@ public class MainActivity extends Activity implements PsiphonTunnel.HostService 
     @Override
     protected void onDestroy() {
         activityDestroyed = true;
+        if (byedpiBridge != null) {
+            byedpiBridge.close();
+            byedpiBridge = null;
+        }
+        if (byedpiStarted) {
+            byedpiStarted = false;
+            new Thread(MainActivity::stopByeDpiNative, "snichat-byedpi-stop").start();
+        }
         if (psiphonTunnel != null) {
             PsiphonTunnel tunnelToStop = psiphonTunnel;
             psiphonTunnel = null;
