@@ -857,6 +857,26 @@ function openChat(p){
   fillChat();trySend(p);setStatus();updPL();
 }
 let chatPhotoObserver=null;
+async function openPhotoViewer(id){
+  const ov=el('div','ov'),sh=el('div','sheet');
+  ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;padding:16px';
+  sh.style.cssText='width:100%;max-width:900px;height:100%;display:flex;flex-direction:column;gap:12px;background:transparent;box-shadow:none;padding:0';
+  const top=el('div');top.style.cssText='display:flex;align-items:center;justify-content:flex-end;gap:10px';
+  const close=el('button','','Закрыть');close.type='button';close.onclick=()=>ov.remove();
+  const save=el('a','','Сохранить в галерею');save.style.cssText='display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:12px;background:var(--accent,#526dff);color:white;text-decoration:none;font-weight:600;';save.setAttribute('download','snichat-photo.jpg');save.hidden=true;
+  top.append(save,close);
+  const stage=el('div');stage.style.cssText='flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden';
+  const im=el('img');im.alt='Фотография';im.style.cssText='max-width:100%;max-height:100%;object-fit:contain;border-radius:10px';
+  const note=el('div','note','Загрузка фотографии…');stage.append(im,note);sh.append(top,stage);ov.append(sh);
+  ov.addEventListener('click',e=>{if(e.target===ov)ov.remove()});
+  const esc=e=>{if(e.key==='Escape'){ov.remove();document.removeEventListener('keydown',esc)}};
+  document.addEventListener('keydown',esc);app.append(ov);
+  try{
+    let url=photoUrlCache[id];
+    if(!url){const r=await api('/photos/url',{id});if(!r.ok)throw new Error('Не удалось открыть фотографию');const d=await r.json();url=d.url;photoUrlCache[id]=url}
+    im.src=url;note.remove();save.href=url+(url.includes('?')?'&':'?')+'download=snichat-photo.jpg';save.hidden=false;
+  }catch(e){note.textContent='Не удалось загрузить фотографию'}
+}
 function fillChat(){
   const box=document.getElementById('msgs');if(!box)return;const p=view.p;sortMessages(p);
   if(chatPhotoObserver){chatPhotoObserver.disconnect();chatPhotoObserver=null}
@@ -911,7 +931,7 @@ function fillChat(){
       let audioLoading=false;player.addEventListener('play',async()=>{if(player.src||audioLoading)return;audioLoading=true;try{const r=await api('/audio/url',{id:m.audioId});if(!r.ok)throw new Error('audio unavailable');const d=await r.json();player.src=d.url;await player.play()}catch(_){player.removeAttribute('controls');player.setAttribute('aria-label','Голосовое сообщение больше недоступно')}finally{audioLoading=false}},{once:true});
       x.append(player);
     }else if(m.photoId){
-      const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.dataset.photoId=m.photoId;
+      const im=el('img','photo');im.alt='Фотография';im.loading='lazy';im.decoding='async';im.dataset.photoId=m.photoId;im.style.cursor='zoom-in';im.title='Открыть фотографию';im.addEventListener('click',()=>openPhotoViewer(m.photoId));
       if(photoUrlCache[m.photoId])im.src=photoUrlCache[m.photoId];
       else if(chatPhotoObserver)chatPhotoObserver.observe(im);
       else loadPhoto(im);
