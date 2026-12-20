@@ -25,6 +25,12 @@ jobs:
           node-version: '20'
       - name: Check importer syntax
         run: node --check scripts/import-legacy-to-supabase.js
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check Edge Function TypeScript
+        run: deno check supabase/functions/health/index.ts supabase/functions/send-message/index.ts
       - name: Verify migration files exist
         run: |
           test -s supabase/migrations/0001_snichat_staging.sql
