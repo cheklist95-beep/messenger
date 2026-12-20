@@ -105,12 +105,27 @@ public class MainActivity extends Activity {
                 SnichatAvsProfileCatalog.validate(profileId, profileJson);
                 SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
                 if (entry == null) throw new IllegalArgumentException("Профиль не найден");
-                if (!SnichatVpnLauncher.hasStoredProfile(MainActivity.this, entry.label)) {
+                boolean newlyProvisioned = !SnichatVpnLauncher.hasStoredProfile(MainActivity.this, entry.label);
+                if (newlyProvisioned) {
                     SnichatVpnProfileStore.save(MainActivity.this, entry.label, profileJson);
                 }
                 android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+                android.content.SharedPreferences.Editor editor = prefs.edit();
                 if (prefs.getString("last_profile_id", "").isEmpty()) {
-                    prefs.edit().putString("last_profile_id", profileId).apply();
+                    editor.putString("last_profile_id", profileId);
+                }
+                if (newlyProvisioned) {
+                    // Enable automatic reconnect for the provisioned default profile.
+                    // The first VPN activation still goes through Android's mandatory consent screen.
+                    editor.putBoolean("auto_connect", true);
+                }
+                editor.apply();
+                if (newlyProvisioned) {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !SnichatVpnService.isTunnelRunning()) {
+                            requestVpnStart(profileId);
+                        }
+                    });
                 }
                 return "{\"ok\":true}";
             } catch (Exception e) {
