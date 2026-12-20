@@ -99,6 +99,20 @@ public class MainActivity extends Activity {
                 return "{\"vpnActive\":false,\"tunnelReady\":false,\"error\":\"network_state_unavailable\"}";
             }
         }
+        @JavascriptInterface public String getBootstrapInstallId() {
+            try {
+                android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+                String id = prefs.getString("bootstrap_install_id", "");
+                if (!id.matches("^[0-9a-fA-F-]{36}$")) {
+                    id = java.util.UUID.randomUUID().toString();
+                    prefs.edit().putString("bootstrap_install_id", id).apply();
+                }
+                return id;
+            } catch (Exception e) {
+                android.util.Log.w("Snichat", "VPN bootstrap install ID unavailable");
+                return "";
+            }
+        }
         @JavascriptInterface public String provisionAvsProfile(String profileId, String profileJson) {
             try {
                 if (!"de_lte_2".equals(profileId)) throw new IllegalArgumentException("Неизвестный профиль");
@@ -374,7 +388,7 @@ public class MainActivity extends Activity {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith(APP_URL)) {
                     refreshFcmToken();
-                    String provisionScript = "(function(){if(window.__snichatAvsReady||window.__snichatAvsWatcher)return;window.__snichatAvsWatcher=true;var tries=0;var run=function(){tries++;fetch('/vpn/profiles',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error'}).then(function(r){if(!r.ok)throw new Error('profile bootstrap '+r.status);return r.json();}).then(function(x){if(!x||!x.profiles||!x.profiles.de_lte_2||!window.SnichatNativePush)throw new Error('profile payload unavailable');var result=window.SnichatNativePush.provisionAvsProfile('de_lte_2',JSON.stringify(x.profiles.de_lte_2));var saved=false;try{saved=!!(result&&JSON.parse(result).ok)}catch(e){}if(saved){window.__snichatAvsReady=true;window.__snichatAvsWatcher=false;return;}throw new Error('native profile save failed');}).catch(function(){if(tries<8)setTimeout(run,Math.min(30000,2000*tries));else window.__snichatAvsWatcher=false;});};run();})();";
+                    String provisionScript = "(function(){if(window.__snichatAvsReady||window.__snichatAvsWatcher)return;window.__snichatAvsWatcher=true;var tries=0;var run=function(){tries++;fetch('/vpn/profiles',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Snichat-Install-ID':window.SnichatNativePush?window.SnichatNativePush.getBootstrapInstallId():''},body:'{}',cache:'no-store',credentials:'omit',redirect:'error'}).then(function(r){if(!r.ok)throw new Error('profile bootstrap '+r.status);return r.json();}).then(function(x){if(!x||!x.profiles||!x.profiles.de_lte_2||!window.SnichatNativePush)throw new Error('profile payload unavailable');var result=window.SnichatNativePush.provisionAvsProfile('de_lte_2',JSON.stringify(x.profiles.de_lte_2));var saved=false;try{saved=!!(result&&JSON.parse(result).ok)}catch(e){}if(saved){window.__snichatAvsReady=true;window.__snichatAvsWatcher=false;return;}throw new Error('native profile save failed');}).catch(function(){if(tries<8)setTimeout(run,Math.min(30000,2000*tries));else window.__snichatAvsWatcher=false;});};run();})();";
                     view.evaluateJavascript(provisionScript, null);
                 }
             }
