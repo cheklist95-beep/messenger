@@ -350,6 +350,33 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
 <div id="app"></div>
 
 <script>
+(function(){
+  var shown=false;
+  function report(title,detail){
+    if(shown)return;
+    shown=true;
+    var root=document.getElementById('app')||document.body;
+    var panel=document.createElement('div');
+    panel.style.cssText='position:fixed;inset:0;z-index:2147483647;overflow:auto;padding:22px 16px;background:#080d20;color:#fff;font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere';
+    var h=document.createElement('h2');h.textContent='SNICHAT — ДИАГНОСТИКА ЗАПУСКА';h.style.cssText='color:#ff8585;font-size:20px;margin:0 0 14px';
+    var p=document.createElement('pre');p.textContent=title+'\\n'+String(detail||'Причина не определена').slice(0,4000);p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;background:#151d30;padding:14px;border-radius:12px;color:#e5eaff';
+    var b=document.createElement('button');b.textContent='Перезагрузить';b.style.cssText='padding:14px 18px;border:0;border-radius:12px;background:#657cff;color:white;font-weight:700';b.onclick=function(){location.reload()};
+    panel.append(h,p,b);root.appendChild(panel);
+  }
+  window.addEventListener('error',function(e){
+    if(e&&e.target&&e.target!==window)return;
+    report('Ошибка выполнения JavaScript',(e&&e.message||'Ошибка скрипта')+'\\n'+(e&&e.filename||'')+':'+(e&&e.lineno||0)+':'+(e&&e.colno||0));
+  });
+  window.addEventListener('unhandledrejection',function(e){
+    var r=e&&e.reason;report('Ошибка Promise',r&&(r.stack||r.message)||String(r||'Причина не указана'));
+  });
+  window.setTimeout(function(){
+    var root=document.getElementById('app');
+    if(root&&!root.children.length)report('Интерфейс не запустился за 10 секунд','HTML получен, но основной скрипт не создал экран. Это может быть ошибка JavaScript или остановка выполнения.');
+  },10000);
+})();
+</script>
+<script>
 const app=document.getElementById('app');
 let me='',myName='',peer=null,st={contacts:{},msgs:{},read:{},blocked:{}},conns={},connecting={},view={t:'home'},status='подключение...',replying=null;
 const digits=s=>String(s||'').replace(/\D/g,'');
