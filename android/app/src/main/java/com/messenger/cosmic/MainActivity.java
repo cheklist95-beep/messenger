@@ -444,9 +444,9 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request.isForMainFrame()) {
-                    mainFrameLoadFailed = true;
                     int status = response.getStatusCode();
-                    if (status == 503 && tryAutoRecoverWithVpn()) return;
+                    mainFrameLoadFailed = status >= 500 || status == 403;
+                    if ((status == 503 || status == 403) && tryAutoRecoverWithVpn()) return;
                     showConnectionError("Ошибка сервера: HTTP " + status);
                 }
             }
@@ -454,6 +454,8 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+                mainFrameLoadFailed = true;
+                if (tryAutoRecoverWithVpn()) return;
                 showConnectionError("Не удалось проверить защищённое соединение.");
             }
 
