@@ -4,6 +4,9 @@ const assert = require('node:assert/strict');
 
 const html = fs.readFileSync('index.html', 'utf8');
 const server = fs.readFileSync('server.js', 'utf8');
+const auth = fs.readFileSync('supabase/functions/auth-actions/index.ts', 'utf8');
+const send = fs.readFileSync('supabase/functions/send-message/index.ts', 'utf8');
+const chat = fs.readFileSync('supabase/functions/chat-actions/index.ts', 'utf8');
 
 function has(source, pattern, message) {
   assert.match(source, pattern, message);
@@ -24,4 +27,13 @@ has(server, /if\(user&&typeof user!=='string'\)/, 'Server must reject duplicate 
 has(server, /passwordHash\(pw,salt\)/, 'Server must hash passwords using scrypt.');
 has(server, /tokenHashes\.push\(hashToken\(token\)\)/, 'Server must store only a hash of the session token.');
 
-console.log('Snichat phone/password and per-device auto-login contract: OK');
+has(auth, /scrypt\(new TextEncoder\(\)\.encode\(password\), salt, 16384, 8, 1, 64\)/, 'Staging auth must preserve the legacy scrypt parameters.');
+has(auth, /action === "register"/, 'Staging auth must support registration.');
+has(auth, /action === "login"/, 'Staging auth must support login.');
+has(auth, /action === "verify" \|\| action === "logout"/, 'Staging auth must verify and revoke sessions.');
+has(auth, /hashes\.slice\(-20\)/, 'Keep separate sessions for multiple devices.');
+has(auth, /response\.status === 409/, 'Duplicate phone registration must be rejected.');
+has(send, /chatKey = "group_" \+ groupId/, 'Group send key must match legacy media and history keys.');
+has(chat, /chatKey = "group_" \+ groupId/, 'Group edit/delete key must match legacy media and history keys.');
+
+console.log('Snichat phone/password, per-device session and group-key contracts: OK');
