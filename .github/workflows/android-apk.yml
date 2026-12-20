@@ -90,6 +90,22 @@ jobs:
           echo "SNICHAT_EDGE_URL=$EDGE_URL/" >> "$GITHUB_ENV"
           echo "Deployed edge origin: $EDGE_URL"
 
+      - name: Verify independent edge and VPN bootstrap
+        if: ${{ env.SNICHAT_EDGE_URL != '' }}
+        run: |
+          set -euo pipefail
+          EDGE_URL="${SNICHAT_EDGE_URL%/}"
+          curl --fail --silent --show-error --retry 4 --retry-delay 3 \
+            "$EDGE_URL/edge-health" -o /tmp/snichat-edge-health.json
+          node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/snichat-edge-health.json","utf8"));if(d.ok!==true||d.service!=="snichat-edge")process.exit(1);console.log("Independent edge health: OK.");'
+          curl --fail --silent --show-error --retry 4 --retry-delay 3 \
+            -X POST "$EDGE_URL/vpn/profiles" \
+            -H "Content-Type: application/json" \
+            -H "Cache-Control: no-cache" \
+            --data '{}' -o /tmp/snichat-edge-profile.json
+          node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/snichat-edge-profile.json","utf8"));if(!d||!d.profiles||!d.profiles.de_lte_2)process.exit(1);console.log("Independent edge VPN bootstrap: OK; profile payload not printed.");'
+          rm -f /tmp/snichat-edge-health.json /tmp/snichat-edge-profile.json
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
