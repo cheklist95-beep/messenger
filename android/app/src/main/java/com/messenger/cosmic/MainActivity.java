@@ -507,6 +507,7 @@ public class MainActivity extends Activity {
 
     /**
      * Allows importing a single profile directly from a copied chat message.
+     * If remarks are absent or unfamiliar, the user selects its catalog identity.
      * The JSON is validated and encrypted immediately; it is never sent to the WebView.
      */
     private void showManualAvsImportDialog() {
@@ -529,22 +530,54 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Проверить и сохранить", (dialog, which) -> {
                     String json = editor.getText().toString().trim();
                     try {
-                        String id = SnichatAvsProfileCatalog.identifyProfileId(json);
-                        SnichatAvsProfileCatalog.validate(id, json);
-                        SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(id);
-                        SnichatVpnProfileStore.save(this, entry.label, json);
-                        Toast.makeText(this, "Сохранён профиль: " + entry.label, Toast.LENGTH_LONG).show();
+                        String id;
+                        try {
+                            id = SnichatAvsProfileCatalog.identifyProfileId(json);
+                        } catch (Exception unknownLabel) {
+                            showManualProfileIdentityPicker(json);
+                            return;
+                        }
+                        saveManualAvsProfile(json, id);
                     } catch (Exception e) {
-                        String message = e.getMessage() == null
-                                ? "Не удалось проверить JSON" : e.getMessage();
-                        new AlertDialog.Builder(this)
-                                .setTitle("Ошибка импорта")
-                                .setMessage(message)
-                                .setPositiveButton("ОК", null)
-                                .show();
+                        showManualImportError(e);
                     }
                 })
                 .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void showManualProfileIdentityPicker(String json) {
+        java.util.List<SnichatAvsProfileCatalog.Entry> entries = SnichatAvsProfileCatalog.all();
+        String[] labels = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) labels[i] = entries.get(i).label;
+        new AlertDialog.Builder(this)
+                .setTitle("Не найдено название профиля")
+                .setMessage("Выбери соответствующий сервер. Протокол JSON всё равно будет проверен.")
+                .setItems(labels, (dialog, which) -> {
+                    try {
+                        saveManualAvsProfile(json, entries.get(which).id);
+                    } catch (Exception e) {
+                        showManualImportError(e);
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void saveManualAvsProfile(String json, String id) throws Exception {
+        SnichatAvsProfileCatalog.validate(id, json);
+        SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(id);
+        if (entry == null) throw new IllegalArgumentException("Неизвестный AVS-профиль");
+        SnichatVpnProfileStore.save(this, entry.label, json);
+        Toast.makeText(this, "Сохранён профиль: " + entry.label, Toast.LENGTH_LONG).show();
+    }
+
+    private void showManualImportError(Exception error) {
+        String message = error.getMessage() == null ? "Не удалось проверить JSON" : error.getMessage();
+        new AlertDialog.Builder(this)
+                .setTitle("Ошибка импорта")
+                .setMessage(message)
+                .setPositiveButton("ОК", null)
                 .show();
     }
 
