@@ -51,6 +51,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.URLUtil;
 import android.widget.EditText;
+import android.text.InputType;
 import android.widget.Toast;
 
 public class MainActivity extends Activity {
@@ -485,18 +486,62 @@ public class MainActivity extends Activity {
     }
 
     private void showVpnMenu() {
-        String[] actions = {"Импортировать AVS JSON", "Подключить AVS-профиль", "Отключить встроенный VPN"};
+        String[] actions = {"Импортировать AVS JSON-файлы", "Вставить JSON из сообщения", "Подключить AVS-профиль", "Отключить встроенный VPN"};
         new AlertDialog.Builder(this)
                 .setTitle("Защищённое соединение Snichat")
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) openAvsImportPicker();
-                    else if (which == 1) showStoredVpnProfiles();
+                    else if (which == 1) showManualAvsImportDialog();
+                    else if (which == 2) showStoredVpnProfiles();
                     else {
                         SnichatVpnLauncher.stop(this);
                         Toast.makeText(this, "Отключение VPN запрошено", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    /**
+     * Allows importing a single profile directly from a copied chat message.
+     * The JSON is validated and encrypted immediately; it is never sent to the WebView.
+     */
+    private void showManualAvsImportDialog() {
+        EditText editor = new EditText(this);
+        editor.setHint("Вставь полный JSON одного AVS-профиля");
+        editor.setGravity(Gravity.TOP | Gravity.START);
+        editor.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        editor.setMinLines(10);
+        editor.setMaxLines(18);
+        editor.setTextSize(12);
+        int padding = (int) (12 * getResources().getDisplayMetrics().density);
+        editor.setPadding(padding, padding, padding, padding);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Импорт AVS из сообщения")
+                .setMessage("Вставь один полный JSON. После проверки он сохранится в зашифрованном хранилище телефона.")
+                .setView(editor)
+                .setPositiveButton("Проверить и сохранить", (dialog, which) -> {
+                    String json = editor.getText().toString().trim();
+                    try {
+                        String id = SnichatAvsProfileCatalog.identifyProfileId(json);
+                        SnichatAvsProfileCatalog.validate(id, json);
+                        SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(id);
+                        SnichatVpnProfileStore.save(this, entry.label, json);
+                        Toast.makeText(this, "Сохранён профиль: " + entry.label, Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        String message = e.getMessage() == null
+                                ? "Не удалось проверить JSON" : e.getMessage();
+                        new AlertDialog.Builder(this)
+                                .setTitle("Ошибка импорта")
+                                .setMessage(message)
+                                .setPositiveButton("ОК", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
                 .show();
     }
 
