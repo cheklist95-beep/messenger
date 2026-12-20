@@ -82,7 +82,8 @@ public final class SnichatAvsProfileCatalog {
             boolean transportMatches = "tcp".equals(expected.transport)
                     ? ("tcp".equals(network) || "raw".equals(network))
                     : expected.transport.equals(network);
-            if (transportMatches && expected.security.equals(security)) {
+            if (transportMatches && expected.security.equals(security)
+                    && hasValidRemoteEndpoint(outbound, expected.protocol)) {
                 compatibleOutboundFound = true;
                 break;
             }
@@ -92,6 +93,36 @@ public final class SnichatAvsProfileCatalog {
                     + " не соответствует ожидаемой связке " + expected.protocol.toUpperCase()
                     + "/" + expected.transport.toUpperCase() + "/" + expected.security.toUpperCase());
         }
+    }
+
+    /** Check endpoint shape without retaining or logging credential values. */
+    private static boolean hasValidRemoteEndpoint(JSONObject outbound, String protocol) {
+        JSONObject settings = outbound.optJSONObject("settings");
+        if (settings == null) return false;
+        JSONArray servers = "vless".equalsIgnoreCase(protocol)
+                ? settings.optJSONArray("vnext") : settings.optJSONArray("servers");
+        if (servers == null || servers.length() == 0) return false;
+        for (int i = 0; i < servers.length(); i++) {
+            JSONObject server = servers.optJSONObject(i);
+            if (server == null) continue;
+            String address = server.optString("address", "").trim();
+            int port = server.optInt("port", 0);
+            if (address.isEmpty() || port < 1 || port > 65535) continue;
+            if ("vless".equalsIgnoreCase(protocol)) {
+                JSONArray users = server.optJSONArray("users");
+                if (users == null) continue;
+                for (int j = 0; j < users.length(); j++) {
+                    JSONObject user = users.optJSONObject(j);
+                    String uuid = user == null ? "" : user.optString("id", "");
+                    if (uuid.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")) {
+                        return true;
+                    }
+                }
+            } else if (!server.optString("password", "").isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Validate the entire nine-profile batch before persisting any item. */
