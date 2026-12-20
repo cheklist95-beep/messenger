@@ -1,0 +1,4 @@
+project_id = "snichat-staging"
+
+[functions.health]
+verify_jwt = false
