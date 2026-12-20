@@ -755,7 +755,7 @@ public class MainActivity extends Activity {
     }
 
     private void showManualImportError(Exception error) {
-        String message = error.getMessage() == null ? "Не удалось проверить JSON" : error.getMessage();
+        String message = "Не удалось проверить VPN-профиль. Проверьте формат JSON и поддерживаемый протокол.";
         new AlertDialog.Builder(this)
                 .setTitle("Ошибка импорта")
                 .setMessage(message)
@@ -818,7 +818,7 @@ public class MainActivity extends Activity {
                         .setNegativeButton("Закрыть", null)
                         .show());
             } catch (Exception e) {
-                String message = e.getMessage() == null ? "Не удалось импортировать AVS-профили" : e.getMessage();
+                String message = "Не удалось импортировать один или несколько VPN-профилей. Проверьте формат файлов.";
                 runOnUiThread(() -> new AlertDialog.Builder(this)
                         .setTitle("Ошибка импорта")
                         .setMessage(message)
@@ -886,7 +886,7 @@ public class MainActivity extends Activity {
             if (consent != null) startActivityForResult(consent, VPN_CONSENT_REQUEST);
             else startSelectedVpnProfile(profileId);
         } catch (Exception e) {
-            Toast.makeText(this, "Не удалось подготовить VPN: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Не удалось подготовить VPN. Проверьте разрешение Android и сохранённый профиль.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -962,7 +962,7 @@ public class MainActivity extends Activity {
         try {
             SnichatVpnLauncher.startStoredProfile(this, entry.label);
         } catch (Exception e) {
-            Toast.makeText(this, "Автоподключение Snichat не удалось: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Автоподключение Snichat не удалось. Повторите подключение из меню VPN.", Toast.LENGTH_LONG).show();
         }
     }
 
