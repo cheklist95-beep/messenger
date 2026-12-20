@@ -32,7 +32,7 @@ create table if not exists public.snichat_inbox (
   recipient_phone text not null references public.snichat_users(phone) on delete cascade,
   sender_phone text not null,
   message_id text not null,
-  group_id text,
+  group_id text not null default '',
   payload jsonb not null,
   created_at timestamptz not null default now(),
   primary key (recipient_phone, sender_phone, message_id, group_id)
