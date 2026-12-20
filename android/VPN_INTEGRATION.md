@@ -264,3 +264,8 @@ The pinned wrapper commit `2588aa7d8eb8879a05ba98f263d13faf4facdaf1` declares Xr
 The pinned TUN documentation also explicitly states that Android/Linux bind Xray's outbound sockets to the selected physical interface using `SO_BINDTODEVICE`; `autoOutboundsInterface` requires the physical interface name on Android. This matches the service's current approach of passing the Android TUN FD and setting the physical interface for outbound sockets. Therefore the TUN inbound protocol and the no-feedback-loop mechanism are supported by the pinned core source; a separate `VpnService.protect(fd)` hook is not required for this documented Xray path.
 
 This source audit verifies API/configuration support only. It does not prove that the generated runtime JSON parses successfully, that every AVS transport/extension is supported by this exact core revision, or that a real server handshake and internet traffic work on a device. Those remain runtime/device release gates.
+
+
+### Pinned-core finalmask fragment compatibility
+
+The exact pinned Xray-core commit (`676eaf66f8f0`) includes `infra/conf/transport_finalmask.go`. Its `FragmentMask` JSON structure explicitly accepts `lengths` and `delays` arrays, each containing integer ranges with `from`/`to` members, and its parser maps these to the fragment transport configuration. The same source registers the `fragment` mask type under TCP finalmask. This confirms the field names used by the supplied TLS ClientHello fragmentation profiles are recognized by the pinned core. It is not a live handshake test; invalid range values or other profile fields can still make a particular configuration fail.
