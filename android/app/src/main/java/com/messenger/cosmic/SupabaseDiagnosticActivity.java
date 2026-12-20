@@ -2,22 +2,26 @@ package com.messenger.cosmic;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.view.Gravity;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public class SupabaseDiagnosticActivity extends Activity {
-    private static final String HEALTH_URL =
-            "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/health";
+    private static final String[][] TARGETS = {
+        {"Supabase API", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/health"},
+        {"Vercel platform", "https://vercel.app/"},
+        {"Netlify platform", "https://netlify.app/"},
+        {"GitHub", "https://github.com/"},
+        {"Render", "https://render.com/"},
+        {"Cloudflare Workers", "https://workers.dev/"}
+    };
 
     private TextView resultView;
     private Button testButton;
@@ -32,25 +36,23 @@ public class SupabaseDiagnosticActivity extends Activity {
         content.setBackgroundColor(Color.rgb(8, 13, 32));
 
         TextView title = new TextView(this);
-        title.setText("Проверка соединения Snichat");
+        title.setText("Проверка сети Snichat");
         title.setTextColor(Color.WHITE);
         title.setTextSize(23);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         content.addView(title);
 
         TextView description = new TextView(this);
-        description.setText("Проверка нового сервера Supabase напрямую с телефона. Для проверки отключи VPN и мобильный прокси.");
+        description.setText("Проверяем, какие серверные платформы доступны с телефона без VPN. Старый мессенджер и его данные не затрагиваются.");
         description.setTextColor(Color.rgb(190, 202, 225));
         description.setTextSize(15);
-        LinearLayout.LayoutParams descriptionParams =
-                new LinearLayout.LayoutParams(-1, -2);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
         descriptionParams.topMargin = dp(14);
         content.addView(description, descriptionParams);
 
         testButton = new Button(this);
-        testButton.setText("Проверить Supabase");
-        LinearLayout.LayoutParams buttonParams =
-                new LinearLayout.LayoutParams(-1, -2);
+        testButton.setText("Проверить серверы");
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, -2);
         buttonParams.topMargin = dp(24);
         content.addView(testButton, buttonParams);
 
@@ -59,8 +61,7 @@ public class SupabaseDiagnosticActivity extends Activity {
         resultView.setTextColor(Color.WHITE);
         resultView.setTextSize(14);
         resultView.setTextIsSelectable(true);
-        LinearLayout.LayoutParams resultParams =
-                new LinearLayout.LayoutParams(-1, -2);
+        LinearLayout.LayoutParams resultParams = new LinearLayout.LayoutParams(-1, -2);
         resultParams.topMargin = dp(22);
         content.addView(resultView, resultParams);
 
@@ -68,54 +69,67 @@ public class SupabaseDiagnosticActivity extends Activity {
         scroll.addView(content);
         setContentView(scroll);
 
-        testButton.setOnClickListener(v -> runHealthCheck());
+        testButton.setOnClickListener(v -> runNetworkChecks());
     }
 
-    private void runHealthCheck() {
+    private void runNetworkChecks() {
         testButton.setEnabled(false);
-        resultView.setText("Подключаемся к Supabase…");
+        resultView.setText("Проверяем 6 адресов параллельно…");
         new Thread(() -> {
-            HttpURLConnection connection = null;
-            long started = System.currentTimeMillis();
-            String message;
-            try {
-                URL url = new URL(HEALTH_URL);
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(10000);
-                connection.setReadTimeout(10000);
-                connection.setInstanceFollowRedirects(false);
-                connection.setRequestProperty("Accept", "application/json");
-                int status = connection.getResponseCode();
-                InputStream stream = status >= 200 && status < 400
-                        ? connection.getInputStream() : connection.getErrorStream();
-                StringBuilder body = new StringBuilder();
-                if (stream != null) {
-                    try (BufferedReader reader = new BufferedReader(
-                            new InputStreamReader(stream, "UTF-8"))) {
-                        String line;
-                        while ((line = reader.readLine()) != null) {
-                            if (body.length() < 12000) body.append(line).append('\n');
-                        }
-                    }
-                }
-                long elapsed = System.currentTimeMillis() - started;
-                message = "HTTP: " + status + "\nВремя ответа: " + elapsed + " мс\n\n"
-                        + (body.length() == 0 ? "Сервер вернул пустой ответ." : body.toString());
-            } catch (Exception e) {
-                long elapsed = System.currentTimeMillis() - started;
-                message = "СОЕДИНЕНИЕ НЕ УДАЛОСЬ\nВремя до ошибки: " + elapsed
-                        + " мс\nТип ошибки: " + e.getClass().getSimpleName()
-                        + "\nОписание: " + String.valueOf(e.getMessage());
-            } finally {
-                if (connection != null) connection.disconnect();
+            CountDownLatch latch = new CountDownLatch(TARGETS.length);
+            AtomicReferenceArray<String> results = new AtomicReferenceArray<>(TARGETS.length);
+
+            for (int i = 0; i < TARGETS.length; i++) {
+                final int index = i;
+                new Thread(() -> {
+                    results.set(index, checkUrl(TARGETS[index][1]));
+                    latch.countDown();
+                }, "snichat-net-check-" + i).start();
             }
-            final String result = message;
+
+            try {
+                latch.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+
+            StringBuilder output = new StringBuilder();
+            output.append("Результаты проверки без VPN\n");
+            output.append("================================\n\n");
+            for (int i = 0; i < TARGETS.length; i++) {
+                output.append(TARGETS[i][0]).append("\n");
+                output.append(TARGETS[i][1]).append("\n");
+                output.append(results.get(i) == null ? "Проверка прервана" : results.get(i));
+                output.append("\n\n");
+            }
+            final String finalOutput = output.toString();
             runOnUiThread(() -> {
-                resultView.setText(result);
+                resultView.setText(finalOutput);
                 testButton.setEnabled(true);
             });
-        }, "snichat-supabase-health-check").start();
+        }, "snichat-network-checks").start();
+    }
+
+    private String checkUrl(String address) {
+        HttpURLConnection connection = null;
+        long started = System.currentTimeMillis();
+        try {
+            connection = (HttpURLConnection) new URL(address).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(7000);
+            connection.setReadTimeout(7000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", "Snichat-Network-Diagnostic/1.0");
+            int status = connection.getResponseCode();
+            long elapsed = System.currentTimeMillis() - started;
+            return "ДОСТУПЕН: HTTP " + status + ", " + elapsed + " мс";
+        } catch (Exception e) {
+            long elapsed = System.currentTimeMillis() - started;
+            return "НЕТ ДОСТУПА: " + e.getClass().getSimpleName()
+                    + ", " + elapsed + " мс, " + String.valueOf(e.getMessage());
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private int dp(int value) {
