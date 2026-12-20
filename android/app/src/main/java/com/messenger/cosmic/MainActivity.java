@@ -289,16 +289,6 @@ public class MainActivity extends Activity {
         FrameLayout rootLayout = new FrameLayout(this);
         rootLayout.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        Button vpnButton = new Button(this);
-        vpnButton.setText("VPN");
-        vpnButton.setAllCaps(false);
-        vpnButton.setOnClickListener(view -> showVpnMenu());
-        FrameLayout.LayoutParams vpnButtonParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END);
-        int margin = (int) (16 * getResources().getDisplayMetrics().density);
-        vpnButtonParams.setMargins(margin, margin, margin, margin);
-        rootLayout.addView(vpnButton, vpnButtonParams);
         setContentView(rootLayout);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -389,8 +379,6 @@ public class MainActivity extends Activity {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith(APP_URL)) {
                     refreshFcmToken();
-                    String provisionScript = "(function(){if(window.__snichatAvsReady||window.__snichatAvsWatcher)return;window.__snichatAvsWatcher=true;var tries=0;var run=function(){tries++;fetch('/vpn/profiles',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:'{}',cache:'no-store',credentials:'omit',redirect:'error'}).then(function(r){if(!r.ok)throw new Error('profile bootstrap '+r.status);return r.json();}).then(function(x){if(!x||!x.profiles||!x.profiles.de_lte_2||!window.SnichatNativePush)throw new Error('profile payload unavailable');var result=window.SnichatNativePush.provisionAvsProfile('de_lte_2',JSON.stringify(x.profiles.de_lte_2));var saved=false;try{saved=!!(result&&JSON.parse(result).ok)}catch(e){}if(saved){window.__snichatAvsReady=true;window.__snichatAvsWatcher=false;return;}throw new Error('native profile save failed');}).catch(function(){if(tries<8)setTimeout(run,Math.min(30000,2000*tries));else window.__snichatAvsWatcher=false;});};run();})();";
-                    view.evaluateJavascript(provisionScript, null);
                 }
             }
             @Override
@@ -744,11 +732,10 @@ public class MainActivity extends Activity {
         Network active = manager == null ? null : manager.getActiveNetwork();
         NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
         if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Другой VPN уже включён")
-                    .setMessage("Android разрешает только один активный VPN. Snichat не будет отключать или заменять уже работающий VPN.")
-                    .setPositiveButton("Понятно", null)
-                    .show();
+            Toast.makeText(this,
+                    "Используется другой VPN. Snichat не будет его отключать; приложение откроется через текущее соединение.",
+                    Toast.LENGTH_LONG).show();
+            if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
             return;
         }
         try {
