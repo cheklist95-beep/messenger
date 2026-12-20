@@ -206,8 +206,18 @@ const server=http.createServer(async(req,res)=>{
     if(u.pathname==='/vpn/profiles'){
       const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();
       const clientIp=forwarded||req.socket.remoteAddress||'unknown';
+      const installId=String(req.headers['x-snichat-install-id']||'').trim().toLowerCase();
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(installId)){
+        res.writeHead(400,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Некорректный идентификатор установки'}));return;
+      }
       const ipKey=crypto.createHash('sha256').update(clientIp).digest('hex').slice(0,24);
-      if(!limited('vpn-bootstrap|'+ipKey,20,60*60*1000)){res.writeHead(429,{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'3600'}).end(JSON.stringify({error:'Слишком частые запросы VPN-профиля'}));return}
+      const installKey=crypto.createHash('sha256').update(installId).digest('hex').slice(0,24);
+      // Mobile carrier NATs can serve many legitimate devices; apply a broad IP ceiling
+      // and a tighter per-installation ceiling instead of blocking the entire shared IP.
+      if(!limited('vpn-bootstrap-ip|'+ipKey,1000,60*60*1000)
+          || !limited('vpn-bootstrap-install|'+installKey,20,60*60*1000)){
+        res.writeHead(429,{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'3600'}).end(JSON.stringify({error:'Слишком частые запросы VPN-профиля'}));return;
+      }
       const raw=process.env.SNICHAT_AVS_PROFILE_DE_LTE_2;
       if(!raw){res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'VPN-профиль пока не настроен на сервере'}));return}
       try{
