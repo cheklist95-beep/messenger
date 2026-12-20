@@ -86,6 +86,7 @@
 - `supabase/functions/health/index.ts` — безопасная проверка конфигурации staging без раскрытия секретов.
 - `supabase/functions/send-message/index.ts` — staging Edge Function для отправки личных и групповых сообщений с проверкой импортированного legacy-токена, членства, блокировок и принадлежности медиа.
 - `supabase/functions/sync-inbox/index.ts` — staging endpoint для получения очереди входящих сообщений с проверкой legacy-токена.
+- `supabase/functions/chat-actions/index.ts` — staging endpoint для подтверждения доставки и редактирования/удаления собственных текстовых сообщений.
 - CI выполняет `deno check` для Edge Functions; это статическая проверка, не интеграционный тест с Supabase.
 - `.github/workflows/supabase-migration-check.yml` — базовая проверка синтаксиса импортёра и наличия миграционных файлов.
 
