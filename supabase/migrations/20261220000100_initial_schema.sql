@@ -79,6 +79,11 @@ returns boolean language sql stable security definer
 set search_path = public
 as $$ select exists(select 1 from public.chat_members cm where cm.chat_id=target_chat and cm.user_id=auth.uid()) $$;
 
+create or replace function public.is_chat_admin(target_chat uuid)
+returns boolean language sql stable security definer
+set search_path = public
+as $ select exists(select 1 from public.chat_members cm where cm.chat_id=target_chat and cm.user_id=auth.uid() and cm.role in ('owner','admin')) $;
+
 create or replace function public.is_blocked_in_chat(target_chat uuid, sender uuid)
 returns boolean language sql stable security definer
 set search_path = public
@@ -103,7 +108,13 @@ alter table public.user_blocks enable row level security;
 alter table public.push_devices enable row level security;
 
 drop policy if exists profiles_read_authenticated on public.profiles;
-create policy profiles_read_authenticated on public.profiles for select to authenticated using (true);
+create policy profiles_read_related on public.profiles for select to authenticated using (
+  user_id=auth.uid() or exists(
+    select 1 from public.chat_members mine
+    join public.chat_members peer on peer.chat_id=mine.chat_id
+    where mine.user_id=auth.uid() and peer.user_id=profiles.user_id
+  )
+);
 drop policy if exists profiles_update_self on public.profiles;
 create policy profiles_update_self on public.profiles for update to authenticated using (user_id=auth.uid()) with check (user_id=auth.uid());
 drop policy if exists profiles_insert_self on public.profiles;
@@ -118,14 +129,14 @@ drop policy if exists members_read_chat on public.chat_members;
 create policy members_read_chat on public.chat_members for select to authenticated using (public.is_chat_member(chat_id));
 drop policy if exists members_insert_self_or_owner on public.chat_members;
 create policy members_insert_self_or_owner on public.chat_members for insert to authenticated
-with check (user_id=auth.uid() or exists(select 1 from public.chat_members owner_row where owner_row.chat_id=chat_id and owner_row.user_id=auth.uid() and owner_row.role in ('owner','admin')));
+with check (user_id=auth.uid() or public.is_chat_admin(chat_id));
 drop policy if exists members_update_owner on public.chat_members;
 create policy members_update_owner on public.chat_members for update to authenticated
-using (exists(select 1 from public.chat_members owner_row where owner_row.chat_id=chat_id and owner_row.user_id=auth.uid() and owner_row.role in ('owner','admin')))
-with check (exists(select 1 from public.chat_members owner_row where owner_row.chat_id=chat_id and owner_row.user_id=auth.uid() and owner_row.role in ('owner','admin')));
+using (public.is_chat_admin(chat_id))
+with check (public.is_chat_admin(chat_id));
 drop policy if exists members_delete_self_or_owner on public.chat_members;
 create policy members_delete_self_or_owner on public.chat_members for delete to authenticated
-using (user_id=auth.uid() or exists(select 1 from public.chat_members owner_row where owner_row.chat_id=chat_id and owner_row.user_id=auth.uid() and owner_row.role in ('owner','admin')));
+using (user_id=auth.uid() or public.is_chat_admin(chat_id));
 
 drop policy if exists messages_read_member on public.messages;
 create policy messages_read_member on public.messages for select to authenticated
