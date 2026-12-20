@@ -249,6 +249,8 @@ public final class SnichatVpnService extends VpnService {
         for (int i = 0; i < outbounds.length(); i++) {
             JSONObject outbound = outbounds.optJSONObject(i);
             if (outbound == null) continue;
+            String protocol = outbound.optString("protocol", "");
+            if ("blackhole".equalsIgnoreCase(protocol) || "dns".equalsIgnoreCase(protocol)) continue;
             JSONObject stream = outbound.optJSONObject("streamSettings");
             if (stream == null) {
                 stream = new JSONObject();
