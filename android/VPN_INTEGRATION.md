@@ -114,3 +114,42 @@ Before adoption:
 - test DNS, IPv4, UDP, app-only routing, stop/restart, and handover from an already-active VPN.
 
 No wrapper or native binary has been added to the APK yet. The candidate is an evaluation target, not a completed integration.
+
+
+## Additional AVS exports inspected (2026-12-20)
+
+Two more user-supplied Xray JSON profiles were inspected. Credentials and endpoint identifiers are intentionally omitted.
+
+### Second supplied profile (label: Japan)
+
+- VLESS over TCP with REALITY and Vision.
+- Contains two outbound tags, `main` and `backup`, but both point to the same endpoint and use the same credentials. This is not an independent failover node.
+- The `backup` outbound enables `finalmask.tcp` TLS ClientHello fragmentation; `main` does not.
+- Balancer selects only `main`; `backup` is configured as fallback. Observatory monitors only `main`.
+- Routing sends QUIC and BitTorrent to block; private IP ranges direct; selected Russian/game domains direct.
+- Do not count this configuration as two servers or as verified failover.
+
+### Third supplied profile (label: Germany LTE #1)
+
+- VLESS over TCP with REALITY and Vision.
+- Uses a distinct endpoint from the Japan profile.
+- DNS-over-HTTPS uses Cloudflare and Google with IPv4 preference.
+- Routes QUIC and BitTorrent to block and private IP ranges direct.
+- Contains SOCKS and HTTP localhost inbounds. These are not Android TUN integration; the Android service must provide the TUN bridge and must not expose these localhost proxy ports as a substitute.
+- Includes sniffing exclusions for Apple push and STUN domains. These need platform-specific review; they do not by themselves guarantee Android push or STUN bypass.
+
+### Fourth supplied profile (label: USA LTE #2)
+
+- VLESS over TCP with REALITY and Vision.
+- Uses a distinct hostname/endpoint from the Germany LTE #1 profile.
+- Enables `finalmask.tcp` TLS ClientHello fragmentation with the supplied packet/length/delay settings.
+- DNS-over-HTTPS uses Cloudflare and Google with IPv4 preference.
+- Routes QUIC and BitTorrent to block and private IP ranges direct.
+- Requires exact `finalmask.fragment` compatibility validation against the pinned Xray-core version before use.
+
+### Current profile inventory and failover status
+
+- Three distinct endpoint identities have been supplied across the inspected exports: the first Germany profile, the Japan-labelled profile, and the later Germany/USA profiles may include endpoint differences; the Japan profile's main and backup are identical and count as one node.
+- The two later profiles (Germany LTE #1 and USA LTE #2) have distinct endpoint identities and are candidates for independent nodes.
+- Do not select a production primary/backup solely from country labels. Measure reachability and latency from the target mobile network and verify authentication/config validity.
+- No profile credentials, UUIDs, public keys, short IDs, or full endpoints are stored in this document or source control.
