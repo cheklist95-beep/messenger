@@ -52,12 +52,23 @@ export default {
           });
         }
         const headers = new Headers(frontendResponse.headers);
+        // GitHub Raw sends restrictive download-oriented headers, including
+        // Content-Security-Policy: sandbox. Forwarding those headers makes
+        // WebView treat this page as a sandboxed document and blocks scripts.
+        // Remove source-host policies and attachment headers; this Worker is
+        // the trusted origin that serves the actual Snichat application.
+        headers.delete("Content-Security-Policy");
+        headers.delete("Content-Security-Policy-Report-Only");
+        headers.delete("X-Frame-Options");
+        headers.delete("Content-Disposition");
         headers.set("Content-Type", frontendPath.endsWith(".json")
           ? "application/manifest+json; charset=utf-8"
           : frontendPath.endsWith(".js")
             ? "application/javascript; charset=utf-8"
             : "text/html; charset=utf-8");
         headers.set("Cache-Control", "no-store, max-age=0");
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
         for (const [key, value] of Object.entries(cors)) headers.set(key, value);
         return new Response(request.method === "HEAD" ? null : frontendResponse.body, {
           status: 200,
