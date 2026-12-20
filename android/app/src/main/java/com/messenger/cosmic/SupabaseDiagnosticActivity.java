@@ -20,7 +20,13 @@ public class SupabaseDiagnosticActivity extends Activity {
         {"Netlify platform", "https://netlify.app/"},
         {"GitHub", "https://github.com/"},
         {"Render", "https://render.com/"},
-        {"Cloudflare Workers", "https://workers.dev/"}
+        {"Cloudflare Workers", "https://workers.dev/"},
+        {"Yandex main site", "https://yandex.ru/"},
+        {"Yandex Cloud", "https://yandex.cloud/"},
+        {"Yandex Object Storage", "https://storage.yandexcloud.net/"},
+        {"Yandex Cloud API", "https://api.yandexcloud.net/"},
+        {"RuStore", "https://rustore.ru/"},
+        {"RuStore Push API", "https://vkpns.rustore.ru/"}
     };
 
     private TextView resultView;
@@ -43,7 +49,7 @@ public class SupabaseDiagnosticActivity extends Activity {
         content.addView(title);
 
         TextView description = new TextView(this);
-        description.setText("Проверяем, какие серверные платформы доступны с телефона без VPN. Старый мессенджер и его данные не затрагиваются.");
+        description.setText("Проверяем зарубежные и российские серверные платформы, включая Yandex Cloud и RuStore, без VPN. Старый мессенджер и его данные не затрагиваются.");
         description.setTextColor(Color.rgb(190, 202, 225));
         description.setTextSize(15);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
@@ -74,7 +80,7 @@ public class SupabaseDiagnosticActivity extends Activity {
 
     private void runNetworkChecks() {
         testButton.setEnabled(false);
-        resultView.setText("Проверяем 6 адресов параллельно…");
+        resultView.setText("Проверяем серверные адреса параллельно…");
         new Thread(() -> {
             CountDownLatch latch = new CountDownLatch(TARGETS.length);
             AtomicReferenceArray<String> results = new AtomicReferenceArray<>(TARGETS.length);
