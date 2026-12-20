@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
                         : "Сторонний VPN не обнаружен. Встроенный туннель ещё не настроен.");
                 return status.toString();
             } catch (Exception e) {
-                return "{\\"vpnActive\\":false,\\"tunnelReady\\":false,\\"error\\":\\"network_state_unavailable\\"}";
+                return "{\"vpnActive\":false,\"tunnelReady\":false,\"error\":\"network_state_unavailable\"}";
             }
         }
         @JavascriptInterface public String getFcmToken() {
