@@ -233,7 +233,7 @@ The Android service now transforms the supplied desktop-style profile shape at r
 
 ## Superseding catalog — nine requested AVS profile identities (2026-12-20)
 
-The earlier six-profile catalog above is obsolete. The current Java catalog reflects nine profile identities requested for the Snichat VPN menu. Important: the accessible conversation archive does not currently contain all nine complete raw JSON payloads. Six complete profile JSON payloads are now confirmed from the user's supplied messages: Germany LTE #2, Germany XHTTP, Germany WS, Germany TLS, USA LTE #1, and Poland LTE #3. The other three raw payloads are not yet confirmed in the accessible source history. The nine catalog labels are an import target, not proof that all nine credentials have been stored or tested. Credentials and endpoints remain excluded from Git:
+The earlier six-profile catalog above is obsolete. The current Java catalog reflects nine profile identities requested for the Snichat VPN menu. Important: the accessible conversation archive does not currently contain all nine complete raw JSON payloads. Seven complete profile JSON payloads are now confirmed from the user's supplied messages: Germany LTE #2, Germany XHTTP, Germany WS, Germany TLS, USA LTE #1, Poland LTE #3, and Germany LTE #4. The other two raw payloads are not yet confirmed in the accessible source history. The nine catalog labels are an import target, not proof that all nine credentials have been stored or tested. Credentials and endpoints remain excluded from Git:
 
 | ID | Display label | Protocol | Transport/security |
 |---|---|---|---|
@@ -293,7 +293,7 @@ Implemented in `SnichatVpnService` on the development branch:
 
 Limitations and test requirements:
 - This is reachability-based fallback, not a latency/ranking system and not a per-server preflight test. A candidate is tested after it becomes active; if it fails, the monitor can move on to another imported distinct candidate.
-- The implementation cannot test profiles that have not actually been imported. The nine catalog labels are not nine received credentials. The complete raw source JSON for all nine profiles is still not available in the repository/archive; six profiles have been supplied in the current conversation and must be imported locally on the device.
+- The implementation cannot test profiles that have not actually been imported. The nine catalog labels are not nine received credentials. The complete raw source JSON for all nine profiles is still not available in the repository/archive; seven profiles have been supplied in the current conversation and must be imported locally on the device.
 - HTTPS probe availability can vary by network policy. A failure means both configured probe URLs failed through the tunnel; it does not identify whether the proxy server, DNS, route, or probe host caused the failure.
 - Device testing remains mandatory for all nine actual profiles, UDP, DNS, Wi-Fi/mobile handover, and external-VPN conflict. No live server handshake or successful failover is claimed until these tests are performed on Android.
 
@@ -326,3 +326,8 @@ A complete user-supplied JSON for catalog identity `us_lte_1` was inspected. Its
 ## Newly supplied AVS profile — Poland LTE #3 (2026-12-20)
 
 A complete user-supplied JSON for catalog identity `pl_lte_3` was inspected. Its non-secret compatibility shape is VLESS over TCP with REALITY and the Vision flow, matching the catalog's expected `vless/tcp/reality` tuple. This profile does not include a TCP fragmentation finalmask. No credentials, endpoint addresses, public keys, short IDs, or full JSON are copied into source control. The profile format matches the catalog, but it must be imported on-device and tested with a real server handshake before it can be called working.
+
+
+## Newly supplied AVS profile — Germany LTE #4 (2026-12-20)
+
+A complete user-supplied JSON for catalog identity `de_lte_4` was inspected. Its non-secret compatibility shape is VLESS over TCP with REALITY and the Vision flow, plus a TCP TLS ClientHello fragmentation finalmask. The catalog expects `vless/tcp/reality`; the pinned Xray source audit previously confirmed support for the TCP fragment mask structure. No credentials, endpoint addresses, public keys, short IDs, or full JSON are copied into source control. The profile format matches the catalog, but it must be imported on-device and tested with a real server handshake before it can be called working.
