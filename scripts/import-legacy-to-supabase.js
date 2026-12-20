@@ -100,7 +100,7 @@ async function main() {
         recipient_phone: recipient,
         sender_phone: String(m.from),
         message_id: String(m.id),
-        group_id: m.groupId ? String(m.groupId) : null,
+        group_id: m.groupId ? String(m.groupId) : '',
         payload: m,
         created_at: new Date(Number(m.ts) || Date.now()).toISOString()
       });
