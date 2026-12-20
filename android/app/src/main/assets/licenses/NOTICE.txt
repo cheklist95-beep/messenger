@@ -1,0 +1,15 @@
+Open-source component notice
+
+Snichat Android includes the AndroidLibXrayLite library from 2dust, pinned to commit
+2588aa7d8eb8879a05ba98f263d13faf4facdaf1.
+
+The library is licensed under GNU Lesser General Public License, version 3 (LGPL-3.0).
+The LGPLv3 text is included in LGPL-3.0.txt. The LGPLv3 license incorporates the
+GNU General Public License version 3 terms; GPL-3.0.txt is included as required by
+the LGPLv3 combined-work notice provisions.
+
+Upstream source:
+https://github.com/2dust/AndroidLibXrayLite/tree/2588aa7d8eb8879a05ba98f263d13faf4facdaf1
+
+The corresponding source and modifications to the library must be made available
+under the applicable LGPLv3 terms. This notice does not replace the full license texts.
