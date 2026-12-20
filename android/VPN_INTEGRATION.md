@@ -72,3 +72,30 @@ This branch is a planning checkpoint only. No VPN service, engine, subscription 
 ## Remaining blocker
 
 A secure subscription bootstrap cannot be implemented by hardcoding the two URLs into a public APK. The production backend and Supabase have not been proven reachable without VPN from the target mobile network. The next viable step is to validate the actual subscription response and profile formats locally, then choose a legally distributable engine and a protected delivery design. No traffic is routed through a tunnel until those checks pass.
+
+
+## First exported profile inspected (2026-12-20)
+
+The user supplied one Xray JSON outbound profile. Its provider label has not been independently confirmed, so do not label it SAUNT or AVS in code or documentation.
+
+Confirmed profile characteristics (credentials intentionally omitted):
+- Outbound protocol: VLESS.
+- Transport: TCP.
+- Security: REALITY.
+- Flow: `xtls-rprx-vision`.
+- TLS fingerprint: Firefox.
+- Destination port: 8443.
+- DNS: DoH (Cloudflare and Google), IPv4 preference.
+- Routing: QUIC and BitTorrent blocked; private IP ranges routed direct.
+- `streamSettings.finalmask.tcp` enables TLS ClientHello fragmentation.
+
+Compatibility assessment:
+- This is an Xray-format profile, not a sing-box-native profile.
+- Current Xray documentation describes VLESS + REALITY + Vision and the `finalmask` transport extension. The profile therefore points toward an Xray-core-based Android integration rather than assuming a generic sing-box conversion will preserve every option.
+- The supplied `finalmask.fragment` uses `lengths` and `delays` arrays. Validate these exact field names against the pinned Xray-core build with its config test command; do not silently drop this extension or claim compatibility based only on JSON parsing.
+- The profile contains a UUID and endpoint details. They must not be committed, embedded in APK resources, or printed in CI logs.
+
+Implementation decision:
+- Evaluate a pinned Xray-core Android embedding path and its MPL-2.0 obligations before choosing it. Keep the existing app minSdk and production endpoint unchanged during evaluation.
+- Before enabling a tunnel, build a local config-validation test from a redacted fixture, then implement the Android VpnService/TUN bridge and per-app routing.
+- The first profile alone does not establish that both provider subscriptions can be refreshed securely or that the endpoint is reachable from the user's mobile network without VPN.
