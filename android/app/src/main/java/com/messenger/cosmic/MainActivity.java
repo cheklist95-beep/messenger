@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private static final int VPN_IMPORT_REQUEST = 705;
     private static final int VPN_CONSENT_REQUEST = 706;
     private String pendingVpnProfileId;
+    private boolean vpnRecoveryInProgress;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -332,7 +333,9 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request.isForMainFrame()) {
-                    showConnectionError("Ошибка сервера: HTTP " + response.getStatusCode());
+                    int status = response.getStatusCode();
+                    if (status == 503 && tryAutoRecoverWithVpn()) return;
+                    showConnectionError("Ошибка сервера: HTTP " + status);
                 }
             }
 
@@ -479,7 +482,14 @@ public class MainActivity extends Activity {
         if (requestCode == VPN_CONSENT_REQUEST) {
             if (resultCode == RESULT_OK && pendingVpnProfileId != null) {
                 startSelectedVpnProfile(pendingVpnProfileId);
+                if (vpnRecoveryInProgress) {
+                    webView.postDelayed(() -> {
+                        vpnRecoveryInProgress = false;
+                        if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
+                    }, 5000L);
+                }
             } else {
+                vpnRecoveryInProgress = false;
                 Toast.makeText(this, "Разрешение Android на VPN не получено", Toast.LENGTH_LONG).show();
             }
             pendingVpnProfileId = null;
@@ -718,6 +728,46 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Запуск профиля: " + entry.label, Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Не удалось запустить VPN: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * On HTTP 503, retry the app through the previously provisioned AVS profile.
+     * Android's one-time VPN consent remains mandatory; an existing third-party VPN
+     * is never replaced. Fresh installs need a profile provisioned before this can work.
+     */
+    private boolean tryAutoRecoverWithVpn() {
+        if (vpnRecoveryInProgress || isFinishing()) return vpnRecoveryInProgress;
+        ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network active = manager == null ? null : manager.getActiveNetwork();
+        NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
+        if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false;
+
+        android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+        String profileId = prefs.getString("last_profile_id", "");
+        SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
+        if (entry == null || !SnichatVpnLauncher.hasStoredProfile(this, entry.label)) return false;
+
+        vpnRecoveryInProgress = true;
+        pendingVpnProfileId = profileId;
+        try {
+            Intent consent = SnichatVpnLauncher.prepareConsent(this);
+            if (consent != null) {
+                Toast.makeText(this, "Snichat подключит защищённое соединение. Подтвердите запрос Android.", Toast.LENGTH_LONG).show();
+                startActivityForResult(consent, VPN_CONSENT_REQUEST);
+            } else {
+                startSelectedVpnProfile(profileId);
+                webView.postDelayed(() -> {
+                    vpnRecoveryInProgress = false;
+                    if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
+                }, 5000L);
+            }
+            return true;
+        } catch (Exception e) {
+            vpnRecoveryInProgress = false;
+            pendingVpnProfileId = null;
+            android.util.Log.e("Snichat", "Automatic VPN recovery failed", e);
+            return false;
         }
     }
 
