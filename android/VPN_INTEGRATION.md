@@ -1,13 +1,13 @@
-# Snichat VPN integration — implementation plan
+# Snichat VPN integration — implementation status
 
-Status: preparation branch only. This document does not enable VPN traffic and does not change the production endpoint.
+Status: implementation branch only (`snichat-vpn-integration`). The VPN service, Xray Android engine, local encrypted profile vault, native import/selection menu, Android consent flow, and debug APK build are present on this branch. Production `main` and the existing endpoint remain unchanged.
 
 ## Current Android baseline
 
 - Native Android app uses Java + WebView.
-- `minSdk 23`, `targetSdk 35`.
-- No `VpnService` is registered and no VPN engine is bundled.
-- The current app opens the existing Render endpoint. Keep this unchanged until a replacement is verified on the user's mobile network without an external VPN.
+- `minSdk 24`, `targetSdk 35` (API 24 is required by the pinned Android Xray wrapper).
+- `SnichatVpnService` is registered as an Android `VpnService`; Xray is bundled through the generated AAR.
+- The current app continues to open the existing Render endpoint. VPN activation is available through the native Android VPN menu after profiles are imported locally.
 
 ## Intended behavior
 
@@ -54,7 +54,7 @@ Do not hardcode the two subscription URLs in Java, resources, BuildConfig, or th
 
 ## Current result
 
-This branch is a planning checkpoint only. No VPN service, engine, subscription fetcher, or automatic connection has been enabled yet.
+The branch contains a compiled native VPN implementation and a successful Debug APK build. This does not yet prove that any AVS profile connects on a real device or that the app works on Russian mobile networks. Profiles must first be imported locally; there is no remote subscription bootstrap or automatic profile refresh.
 
 ## Confirmed Happ-specific findings (2026-12-20)
 
@@ -199,13 +199,13 @@ Native Android groundwork has been added on this branch:
 - `SnichatVpnLauncher` provides native-only consent and start/stop entry points. Profile JSON is deliberately not exposed through the WebView JavaScript bridge.
 - The app minimum SDK has been raised from 23 to 24 to match the AAR.
 
-The APK workflow now builds the pinned AAR and links it before compiling the app. This is a compile/integration milestone, not proof of a working tunnel. No AVS profile is currently delivered to the service, the consent/start flow is not wired into the WebView, and no automatic failover controller exists. Therefore the VPN is not enabled for users and the production endpoint is unchanged.
+The APK workflow builds the pinned AAR and links it before compiling the app. The native VPN menu is wired in `MainActivity`: it imports nine JSON exports, lists locally stored profiles, requests Android VPN consent, and starts/stops the selected profile. The flow is native rather than exposed through the WebView JavaScript bridge. A successful build is not proof of a working tunnel. No remote profile bootstrap/refresh or automatic failover controller exists, and real-device connectivity has not been validated. Production remains unchanged.
 
 ### Remaining blockers before activation
 
 1. A protected AVS profile delivery/bootstrap mechanism must be implemented. The current backend has not been proven reachable from the target Russian mobile network without VPN. No subscription URL or profile credential may be embedded in the APK.
 2. Confirm permission from AVS to distribute/use the supplied credentials for Snichat users. The user-provided credentials must be treated as exposed and rotated before production use.
-3. Wire the native Android consent/start flow to a protected profile provider. Run the APK build and fix all compile/manifest errors. Then test first-run Android VPN consent, AVS profile conversion, TUN startup, app-only routing, DNS, IPv4/IPv6, UDP, network changes, and stop/restart on a real device.
+3. Test the already-wired native Android consent/start flow with locally imported profiles. Validate AVS profile conversion, TUN startup, app-only routing, DNS, IPv4/IPv6, UDP, network changes, and stop/restart on a real device.
 4. Add independent node health checks and failover only after real connection/handshake measurements from the target mobile network. Do not count the duplicate Japan main/backup as two nodes.
 5. Audit and ship required notices/source access for the wrapper's LGPL-3.0 license and the pinned Xray-core MPL-2.0 license, including transitive Go module licenses.
 
@@ -254,5 +254,5 @@ The Java catalog and atomic encrypted batch-import validation now expect exactly
 - Verify the pinned Xray-core revision accepts every supplied transport and extension, especially XHTTP, Trojan over WebSocket/TLS, finalmask fragmentation, balancer/observatory fields, and the custom TLS fingerprint/cipher settings.
 - Verify that the TUN converter preserves all outbound and routing semantics. Desktop SOCKS/HTTP inbounds are replaced with Android TUN; that conversion alone does not prove runtime compatibility.
 - The nine profiles are nine exports, not necessarily nine independent reachable nodes. Probe each endpoint with a real protocol handshake from the target mobile network before assigning primary/backup priorities. Japan's main and backup entries must not be double-counted as independent servers.
-- No automatic failover, in-app activation, protected profile bootstrap, or real-device connectivity is claimed yet. Keep production unchanged.
+- Native in-app activation is implemented; automatic failover, protected remote profile bootstrap/refresh, and real-device connectivity are not yet validated. Keep production unchanged.
 - Treat all pasted credentials as exposed because they were shared in chat; rotate them with the provider before any public release. Confirm provider authorization before distributing the service to Snichat users.
