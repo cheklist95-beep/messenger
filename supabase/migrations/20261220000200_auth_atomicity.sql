@@ -77,7 +77,7 @@ begin
          || jsonb_build_object(
               'tokenHashes',
               (
-                select coalesce(jsonb_agg(z.token_hash order by z.position desc), '[]'::jsonb)
+                select coalesce(jsonb_agg(z.token_hash order by z.position), '[]'::jsonb)
                 from (
                   select q.token_hash, max(q.position) as position
                   from (
