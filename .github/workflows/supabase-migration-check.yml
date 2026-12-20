@@ -37,4 +37,5 @@ jobs:
       - name: Verify migration files exist
         run: |
           test -s supabase/migrations/0001_snichat_staging.sql
+          test -s supabase/migrations/20261220000200_auth_atomicity.sql
           test -s SUPABASE_MIGRATION.md
