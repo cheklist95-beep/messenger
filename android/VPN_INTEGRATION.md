@@ -256,3 +256,11 @@ The Java catalog and atomic encrypted batch-import validation expect exactly the
 - The nine profiles are nine exports, not necessarily nine independent reachable nodes. Probe each endpoint with a real protocol handshake from the target mobile network before assigning primary/backup priorities. Japan's main and backup entries must not be double-counted as independent servers.
 - Native in-app activation is implemented; automatic failover, protected remote profile bootstrap/refresh, and real-device connectivity are not yet validated. Keep production unchanged.
 - Treat all pasted credentials as exposed because they were shared in chat; rotate them with the provider before any public release. Confirm provider authorization before distributing the service to Snichat users.
+
+## Pinned Xray TUN source audit (2026-12-20)
+
+The pinned wrapper commit `2588aa7d8eb8879a05ba98f263d13faf4facdaf1` declares Xray-core dependency `v1.260327.1-0.20261109052709-676eaf66f8f0`. The exact pinned Xray-core source contains `proxy/tun` and its README explicitly documents Android support through the externally supplied TUN file descriptor (`xray.tun.fd` / `XRAY_TUN_FD`). The wrapper's `CoreController.startLoop(configContent, tunFd)` supplies that descriptor through the environment before starting the core.
+
+The pinned TUN documentation also explicitly states that Android/Linux bind Xray's outbound sockets to the selected physical interface using `SO_BINDTODEVICE`; `autoOutboundsInterface` requires the physical interface name on Android. This matches the service's current approach of passing the Android TUN FD and setting the physical interface for outbound sockets. Therefore the TUN inbound protocol and the no-feedback-loop mechanism are supported by the pinned core source; a separate `VpnService.protect(fd)` hook is not required for this documented Xray path.
+
+This source audit verifies API/configuration support only. It does not prove that the generated runtime JSON parses successfully, that every AVS transport/extension is supported by this exact core revision, or that a real server handshake and internet traffic work on a device. Those remain runtime/device release gates.
