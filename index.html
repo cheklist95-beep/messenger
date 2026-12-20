@@ -379,8 +379,8 @@ function fmt(ts){const d=new Date(ts),n=new Date();
   if(d.toDateString()===n.toDateString())return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   return d.toLocaleDateString([],{day:'2-digit',month:'2-digit'})}
 
-const THEMES=[['Океан','🌊','#4f8cff','#7b5cff'],['Закат','🌅','#ff8a3d','#ff3d81'],['Мята','🍃','#12c2a6','#3d8bff'],['Лайм','🍋','#7bd32f','#12b886'],['Роза','🌸','#ff5fa2','#a55bff'],['Космос','🪐','#6c5ce7','#00cec9'],['Огонь','🔥','#ff4d4d','#ffb020'],['Лёд','❄️','#5ac8fa','#7aa2ff']];
-const BGS=[['aurora','Сияние'],['dots','Точки'],['waves','Полосы'],['doodles','Смайлики'],['night','Звёзды'],['plain','Чистый']];
+const THEMES=[['Океан','🌊','#4f8cff','#7b5cff'],['Закат','🌅','#ff8a3d','#ff3d81'],['Мята','🍃','#12c2a6','#3d8bff'],['Лайм','🍋','#7bd32f','#12b886'],['Роза','🌸','#ff5fa2','#a55bff'],['Космос','🪐','#6c5ce7','#00cec9'],['Огонь','🔥','#ff4d4d','#ffb020'],['Лёд','❄️','#5ac8fa','#7aa2ff'],['Лаванда','💜','#9b7bff','#e879f9'],['Изумруд','💚','#059669','#34d399'],['Графит','🖤','#64748b','#334155'],['Вишня','🍒','#e11d48','#7c3aed'],['Золото','✨','#d97706','#fbbf24'],['Небо','☁️','#0ea5e9','#38bdf8']];
+const BGS=[['aurora','Сияние'],['dots','Точки'],['waves','Полосы'],['doodles','Смайлики'],['night','Звёзды'],['plain','Чистый'],['grid','Сетка'],['hearts','Сердца'],['confetti','Конфетти'],['paper','Бумага'],['gradient','Градиент'],['mesh','Мерцание']];
 const EMOJIS=['😀','😂','🥹','😍','😘','😎','🤔','😴','😭','😡','👍','👎','🙏','👏','🔥','❤️','💔','🎉','✨','🌈','☀️','🌙','⭐','🍕','🍺','☕','🎵','🚀','👀','🤝'];
 const curTheme=()=>THEMES[+(ls('theme')||0)]||THEMES[0];
 function applyTheme(){
@@ -400,6 +400,14 @@ function applyBg(e,kind){
   else if(kind==='night'){
     i='radial-gradient(1.6px 1.6px at 20px 30px,#fff,transparent),radial-gradient(1.2px 1.2px at 85px 92px,#fff,transparent),radial-gradient(1.8px 1.8px at 132px 52px,#cfe8ff,transparent),linear-gradient(160deg,#0b1030,#2a1659)';
     s='150px 150px,150px 150px,150px 150px,100% 100%';r='repeat,repeat,repeat,no-repeat'}
+  else if(kind==='grid'){i='linear-gradient('+a+'30 1px,transparent 1px),linear-gradient(90deg,'+b+'30 1px,transparent 1px)';s='24px 24px'}
+  else if(kind==='hearts'||kind==='confetti'){
+    const marks=kind==='hearts'?['♥','♡','❤','♥','♡','❤']:['✦','●','✧','◆','✿','★'];
+    const svg="<svg xmlns='http://www.w3.org/2000/svg' width='190' height='190'><g font-size='25' opacity='.2' fill='"+a+"'><text x='12' y='35'>"+marks[0]+"</text><text x='100' y='65'>"+marks[1]+"</text><text x='42' y='112'>"+marks[2]+"</text><text x='140' y='150'>"+marks[3]+"</text><text x='90' y='178'>"+marks[4]+"</text><text x='8' y='168'>"+marks[5]+"</text></g></svg>";
+    i='url(\"data:image/svg+xml,'+encodeURIComponent(svg)+'\")';s='190px 190px'}
+  else if(kind==='paper'){i='linear-gradient(0deg,transparent 96%, '+a+'16 97%),linear-gradient(90deg,transparent 96%, '+b+'16 97%)';s='28px 28px'}
+  else if(kind==='gradient'){i='radial-gradient(ellipse at 20% 20%,'+a+'55,transparent 58%),radial-gradient(ellipse at 85% 80%,'+b+'55,transparent 60%)';s='100% 100%';r='no-repeat'}
+  else if(kind==='mesh'){i='radial-gradient(circle at 20% 25%,'+a+'42,transparent 35%),radial-gradient(circle at 80% 75%,'+b+'42,transparent 38%),radial-gradient(circle at 70% 15%,'+a+'22,transparent 30%)';s='100% 100%';r='no-repeat'}
   e.style.backgroundImage=i;e.style.backgroundSize=s;e.style.backgroundRepeat=r;
 }
 function themeSheet(){
