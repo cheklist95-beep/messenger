@@ -12,3 +12,6 @@ verify_jwt = false
 [functions.chat-actions]
 verify_jwt = false
 
+[functions.contacts-profile]
+verify_jwt = false
+
