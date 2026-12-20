@@ -99,39 +99,6 @@ public class MainActivity extends Activity {
                 return "{\"vpnActive\":false,\"tunnelReady\":false,\"error\":\"network_state_unavailable\"}";
             }
         }
-        @JavascriptInterface public String getBootstrapInstallId() {
-            try {
-                android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
-                String id = prefs.getString("bootstrap_install_id", "");
-                if (!id.matches("^[0-9a-fA-F-]{36}$")) {
-                    id = java.util.UUID.randomUUID().toString();
-                    prefs.edit().putString("bootstrap_install_id", id).apply();
-                }
-                return id;
-            } catch (Exception e) {
-                android.util.Log.w("Snichat", "VPN bootstrap install ID unavailable");
-                return "";
-            }
-        }
-        @JavascriptInterface public String provisionAvsProfile(String profileId, String profileJson) {
-            try {
-                if (!"de_lte_2".equals(profileId)) throw new IllegalArgumentException("Неизвестный профиль");
-                SnichatAvsProfileCatalog.validate(profileId, profileJson);
-                SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
-                if (entry == null) throw new IllegalArgumentException("Профиль не найден");
-                if (!SnichatVpnLauncher.hasStoredProfile(MainActivity.this, entry.label)) {
-                    SnichatVpnProfileStore.save(MainActivity.this, entry.label, profileJson);
-                }
-                android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
-                if (prefs.getString("last_profile_id", "").isEmpty()) {
-                    prefs.edit().putString("last_profile_id", profileId).apply();
-                }
-                return "{\"ok\":true}";
-            } catch (Exception e) {
-                android.util.Log.w("Snichat", "AVS profile provisioning failed: " + e.getClass().getSimpleName());
-                return "{\"ok\":false}";
-            }
-        }
         @JavascriptInterface public String getFcmToken() {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
@@ -147,6 +114,84 @@ public class MainActivity extends Activity {
             if (photoId == null || photoId.trim().isEmpty()) return;
             new Thread(() -> savePhotoToMediaStore(photoUrl, photoId, false), "snichat-auto-photo-save").start();
         }
+    }
+
+    private String getOrCreateBootstrapInstallId() {
+        android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+        String id = prefs.getString("bootstrap_install_id", "");
+        if (!id.matches("^[0-9a-fA-F-]{36}$")) {
+            id = java.util.UUID.randomUUID().toString();
+            prefs.edit().putString("bootstrap_install_id", id).apply();
+        }
+        return id;
+    }
+
+    /**
+     * Fetches the public AVS bootstrap natively so profile JSON never enters the
+     * WebView JavaScript heap. It works before login and does not depend on page JS.
+     */
+    private void bootstrapVpnProfileAsync() {
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String endpoint = Uri.parse(APP_URL).buildUpon()
+                        .appendPath("vpn").appendPath("profiles").build().toString();
+                connection = (HttpURLConnection) new URL(endpoint).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(12000);
+                connection.setUseCaches(false);
+                connection.setInstanceFollowRedirects(false);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Cache-Control", "no-store");
+                connection.setRequestProperty("X-Snichat-Install-ID", getOrCreateBootstrapInstallId());
+                byte[] requestBody = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(requestBody.length);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(requestBody);
+                    out.flush();
+                }
+                int status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) {
+                    android.util.Log.w("Snichat", "VPN profile bootstrap returned HTTP " + status);
+                    return;
+                }
+                try (InputStream in = connection.getInputStream();
+                     ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) {
+                        if (bytes.size() + count > 512 * 1024) {
+                            throw new IllegalStateException("VPN bootstrap response is too large");
+                        }
+                        bytes.write(buffer, 0, count);
+                    }
+                    JSONObject response = new JSONObject(bytes.toString("UTF-8"));
+                    JSONObject profiles = response.optJSONObject("profiles");
+                    JSONObject profile = profiles == null ? null : profiles.optJSONObject("de_lte_2");
+                    if (profile == null) throw new IllegalArgumentException("VPN profile missing from bootstrap response");
+                    String profileJson = profile.toString();
+                    SnichatAvsProfileCatalog.validate("de_lte_2", profileJson);
+                    SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find("de_lte_2");
+                    if (entry == null) throw new IllegalStateException("VPN profile catalog entry missing");
+                    if (!SnichatVpnLauncher.hasStoredProfile(this, entry.label)) {
+                        SnichatVpnProfileStore.save(this, entry.label, profileJson);
+                    }
+                    android.content.SharedPreferences prefs =
+                            getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+                    if (prefs.getString("last_profile_id", "").isEmpty()) {
+                        prefs.edit().putString("last_profile_id", "de_lte_2").apply();
+                    }
+                    Log.i("Snichat", "VPN bootstrap profile stored in Android Keystore");
+                }
+            } catch (Exception e) {
+                Log.w("Snichat", "VPN profile bootstrap failed: " + e.getClass().getSimpleName());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "snichat-vpn-bootstrap").start();
     }
 
     private void savePhotoToMediaStore(String photoUrl, String photoId, boolean showToast) {
@@ -388,8 +433,7 @@ public class MainActivity extends Activity {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith(APP_URL)) {
                     refreshFcmToken();
-                    String provisionScript = "(function(){if(window.__snichatAvsReady||window.__snichatAvsWatcher)return;window.__snichatAvsWatcher=true;var tries=0;var run=function(){tries++;fetch('/vpn/profiles',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Snichat-Install-ID':window.SnichatNativePush?window.SnichatNativePush.getBootstrapInstallId():''},body:'{}',cache:'no-store',credentials:'omit',redirect:'error'}).then(function(r){if(!r.ok)throw new Error('profile bootstrap '+r.status);return r.json();}).then(function(x){if(!x||!x.profiles||!x.profiles.de_lte_2||!window.SnichatNativePush)throw new Error('profile payload unavailable');var result=window.SnichatNativePush.provisionAvsProfile('de_lte_2',JSON.stringify(x.profiles.de_lte_2));var saved=false;try{saved=!!(result&&JSON.parse(result).ok)}catch(e){}if(saved){window.__snichatAvsReady=true;window.__snichatAvsWatcher=false;return;}throw new Error('native profile save failed');}).catch(function(){if(tries<8)setTimeout(run,Math.min(30000,2000*tries));else window.__snichatAvsWatcher=false;});};run();})();";
-                    view.evaluateJavascript(provisionScript, null);
+                    // VPN profile provisioning runs in native code before/alongside WebView loading.
                 }
             }
             @Override
@@ -491,6 +535,7 @@ public class MainActivity extends Activity {
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
         webView.loadUrl(APP_URL);
+        bootstrapVpnProfileAsync();
         autoStartSavedVpnProfile();
     }
 
