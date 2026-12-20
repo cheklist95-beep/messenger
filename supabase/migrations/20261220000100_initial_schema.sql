@@ -146,7 +146,7 @@ create policy messages_insert_sender_member on public.messages for insert to aut
 with check (sender_id=auth.uid() and public.is_chat_member(chat_id) and not public.is_blocked_in_chat(chat_id,sender_id));
 drop policy if exists messages_update_own on public.messages;
 create policy messages_update_own on public.messages for update to authenticated
-using (sender_id=auth.uid() and media_path is null) with check (sender_id=auth.uid() and media_path is null);
+using (sender_id=auth.uid() and media_path is null) with check (sender_id=auth.uid() and public.is_chat_member(chat_id) and media_path is null);
 drop policy if exists messages_delete_own on public.messages;
 create policy messages_delete_own on public.messages for delete to authenticated using (sender_id=auth.uid());
 
@@ -154,9 +154,9 @@ drop policy if exists receipts_read_participant on public.message_receipts;
 create policy receipts_read_participant on public.message_receipts for select to authenticated
 using (user_id=auth.uid() or exists(select 1 from public.messages m where m.id=message_id and public.is_chat_member(m.chat_id)));
 drop policy if exists receipts_update_self on public.message_receipts;
-create policy receipts_update_self on public.message_receipts for update to authenticated using (user_id=auth.uid()) with check (user_id=auth.uid());
+create policy receipts_update_self on public.message_receipts for update to authenticated using (user_id=auth.uid()) with check (user_id=auth.uid() and exists(select 1 from public.messages m where m.id=message_id and public.is_chat_member(m.chat_id)));
 drop policy if exists receipts_insert_self on public.message_receipts;
-create policy receipts_insert_self on public.message_receipts for insert to authenticated with check (user_id=auth.uid());
+create policy receipts_insert_self on public.message_receipts for insert to authenticated with check (user_id=auth.uid() and exists(select 1 from public.messages m where m.id=message_id and public.is_chat_member(m.chat_id)));
 
 drop policy if exists blocks_read_self on public.user_blocks;
 create policy blocks_read_self on public.user_blocks for select to authenticated using (blocker_id=auth.uid());
