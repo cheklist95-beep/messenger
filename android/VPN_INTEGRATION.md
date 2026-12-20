@@ -220,3 +220,13 @@ Added `.github/workflows/build-xray-android-aar.yml`. It checks out the wrapper 
 ### AVS desktop-export conversion checkpoint
 
 The Android service now transforms the supplied desktop-style profile shape at runtime: it replaces SOCKS/HTTP inbounds with a single `protocol: tun` inbound, and rewrites routing-rule inbound tags that pointed at the removed listeners. It keeps the existing outbounds, DNS, routing policy, VLESS/REALITY/Vision, Trojan/TLS, and `finalmask` fields intact. This removes the earlier hard requirement that an AVS export already contain a TUN inbound. The conversion is code-complete but not yet runtime-validated against every supplied export; a successful Gradle build and a real-device handshake test remain mandatory.
+
+
+## Six-profile AVS catalog implementation
+
+- Added `SnichatAvsProfileCatalog` with the six documented export identities: Germany LTE #2 (VLESS), Japan (VLESS), Germany LTE #1 (VLESS), USA LTE #2 (VLESS), Germany TLS (Trojan), and Poland LTE #4 (VLESS).
+- Added strict per-profile protocol validation and complete-set validation. The importer rejects missing, extra, unknown, oversized, malformed, or protocol-mismatched profiles before saving any of the set.
+- Added `SnichatVpnProfileStore.saveCompleteAvsSet`: it stores all six using the existing Android Keystore AES-256-GCM vault and attempts rollback if a write fails.
+- The catalog contains labels and protocol expectations only. It deliberately contains no subscription URL, server addresses, UUIDs, passwords, REALITY keys, short IDs, or other credentials.
+- The six raw export payloads are not present in the repository or currently accessible file attachments. Therefore the six-profile import path is implemented, but the actual six credentials have not yet been loaded into the vault and no VPN connection/failover is claimed.
+- Japan main/backup remains one endpoint identity; it is not counted as two independent servers.
