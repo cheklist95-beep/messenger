@@ -45,6 +45,9 @@ public final class SnichatVpnService extends VpnService {
     private CoreController controller;
     private android.os.ParcelFileDescriptor tunInterface;
     private volatile boolean stopping;
+    private static volatile boolean tunnelRunning;
+
+    public static boolean isTunnelRunning() { return tunnelRunning; }
 
     @Override
     public void onCreate() {
@@ -125,10 +128,12 @@ public final class SnichatVpnService extends VpnService {
                 Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
                 CoreCallbackHandler callback = new CoreCallbackHandler() {
                     @Override public long startup() {
+                        tunnelRunning = true;
                         updateNotification("Защищённое соединение запущено");
                         return 0;
                     }
                     @Override public long shutdown() {
+                        tunnelRunning = false;
                         updateNotification("Защищённое соединение остановлено");
                         return 0;
                     }
@@ -141,6 +146,7 @@ public final class SnichatVpnService extends VpnService {
                 controller = Libv2ray.newCoreController(callback);
                 controller.registerProcessFinder(new AndroidProcessFinder(cm));
                 controller.startLoop(config, tunInterface.getFd());
+                tunnelRunning = true;
                 updateNotification("Snichat использует защищённое соединение");
             } catch (Exception e) {
                 Log.e(TAG, "VPN startup failed", e);
@@ -275,6 +281,7 @@ public final class SnichatVpnService extends VpnService {
 
     private void stopTunnelLocked() {
         stopping = true;
+        tunnelRunning = false;
         if (controller != null) {
             try { controller.stopLoop(); } catch (Exception e) { Log.w(TAG, "Xray stop failed", e); }
             controller = null;
