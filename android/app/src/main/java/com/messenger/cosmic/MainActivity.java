@@ -601,12 +601,7 @@ public class MainActivity extends Activity {
         if (requestCode == VPN_CONSENT_REQUEST) {
             if (resultCode == RESULT_OK && pendingVpnProfileId != null) {
                 startSelectedVpnProfile(pendingVpnProfileId);
-                if (vpnRecoveryInProgress) {
-                    webView.postDelayed(() -> {
-                        vpnRecoveryInProgress = false;
-                        if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
-                    }, 5000L);
-                }
+                if (vpnRecoveryInProgress) waitForVpnThenReload(45000L);
             } else {
                 vpnRecoveryInProgress = false;
                 Toast.makeText(this, "Разрешение Android на VPN не получено", Toast.LENGTH_LONG).show();
@@ -918,10 +913,7 @@ public class MainActivity extends Activity {
                 startActivityForResult(consent, VPN_CONSENT_REQUEST);
             } else {
                 startSelectedVpnProfile(profileId);
-                webView.postDelayed(() -> {
-                    vpnRecoveryInProgress = false;
-                    if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
-                }, 5000L);
+                waitForVpnThenReload(45000L);
             }
             return true;
         } catch (Exception e) {
@@ -930,6 +922,33 @@ public class MainActivity extends Activity {
             android.util.Log.e("Snichat", "Automatic VPN recovery failed: " + e.getClass().getSimpleName());
             return false;
         }
+    }
+
+    /**
+     * Waits for an actual HTTPS probe through the established tunnel before
+     * reloading the messenger. Starting Xray alone does not prove connectivity.
+     */
+    private void waitForVpnThenReload(long timeoutMs) {
+        final long deadline = System.currentTimeMillis() + timeoutMs;
+        final Runnable[] check = new Runnable[1];
+        check[0] = () -> {
+            if (isFinishing() || webView == null) {
+                vpnRecoveryInProgress = false;
+                return;
+            }
+            if (SnichatVpnService.isTunnelHealthy()) {
+                vpnRecoveryInProgress = false;
+                webView.loadUrl(APP_URL);
+                return;
+            }
+            if (System.currentTimeMillis() >= deadline) {
+                vpnRecoveryInProgress = false;
+                showConnectionError("Встроенный VPN не подтвердил доступ к серверу. Проверьте состояние VPN-профиля и повторите попытку.");
+                return;
+            }
+            webView.postDelayed(check[0], 1000L);
+        };
+        webView.postDelayed(check[0], 1000L);
     }
 
     /** Reconnects the last user-selected profile on app launch, without
