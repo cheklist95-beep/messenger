@@ -361,16 +361,6 @@ public class MainActivity extends Activity {
         FrameLayout rootLayout = new FrameLayout(this);
         rootLayout.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        Button vpnButton = new Button(this);
-        vpnButton.setText("VPN");
-        vpnButton.setAllCaps(false);
-        vpnButton.setOnClickListener(view -> showVpnMenu());
-        FrameLayout.LayoutParams vpnButtonParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END);
-        int margin = (int) (16 * getResources().getDisplayMetrics().density);
-        vpnButtonParams.setMargins(margin, margin, margin, margin);
-        rootLayout.addView(vpnButton, vpnButtonParams);
         setContentView(rootLayout);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -873,11 +863,10 @@ public class MainActivity extends Activity {
         Network active = manager == null ? null : manager.getActiveNetwork();
         NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
         if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Другой VPN уже включён")
-                    .setMessage("Android разрешает только один активный VPN. Snichat не будет отключать или заменять уже работающий VPN.")
-                    .setPositiveButton("Понятно", null)
-                    .show();
+            Toast.makeText(this,
+                    "Уже включён другой VPN. Snichat не будет его отключать или заменять; попробуем открыть приложение через текущее соединение.",
+                    Toast.LENGTH_LONG).show();
+            if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
             return;
         }
         try {
