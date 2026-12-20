@@ -26,6 +26,41 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Checkout pinned Android Xray wrapper
+        uses: actions/checkout@v4
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 2588aa7d8eb8879a05ba98f263d13faf4facdaf1
+          path: engine
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.0"
+          cache: true
+          cache-dependency-path: engine/go.sum
+
+      - name: Install Android NDK
+        run: |
+          sdkmanager "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install pinned gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          gomobile init
+
+      - name: Build Xray AAR and link it into Snichat
+        working-directory: engine
+        run: |
+          go mod download
+          gomobile bind -v -androidapi 24 -trimpath -ldflags="-s -w -buildid= -checklinkname=0" -o ../libv2ray.aar ./
+          test -s ../libv2ray.aar
+          mkdir -p ../android/app/libs
+          cp ../libv2ray.aar ../android/app/libs/libv2ray.aar
+          sha256sum ../libv2ray.aar
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
