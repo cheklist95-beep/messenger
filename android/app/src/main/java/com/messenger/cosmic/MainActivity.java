@@ -191,13 +191,13 @@ public class MainActivity extends Activity {
                                 edit.putString("last_profile_id", "de_lte_2");
                             }
                             edit.apply();
-                            Log.i("Snichat", "VPN bootstrap profile stored in Android Keystore");
+                            android.util.Log.i("Snichat", "VPN bootstrap profile stored in Android Keystore");
                             return;
                         }
                     }
-                    Log.w("Snichat", "VPN profile bootstrap returned HTTP " + status + " (attempt " + attempt + "/6)");
+                    android.util.Log.w("Snichat", "VPN profile bootstrap returned HTTP " + status + " (attempt " + attempt + "/6)");
                 } catch (Exception e) {
-                    Log.w("Snichat", "VPN profile bootstrap failed (attempt " + attempt + "/6): " + e.getClass().getSimpleName());
+                    android.util.Log.w("Snichat", "VPN profile bootstrap failed (attempt " + attempt + "/6): " + e.getClass().getSimpleName());
                 } finally {
                     if (connection != null) connection.disconnect();
                 }
