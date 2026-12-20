@@ -146,8 +146,9 @@ public final class SnichatVpnService extends VpnService {
                 controller = Libv2ray.newCoreController(callback);
                 controller.registerProcessFinder(new AndroidProcessFinder(cm));
                 controller.startLoop(config, tunInterface.getFd());
-                tunnelRunning = true;
-                updateNotification("Snichat использует защищённое соединение");
+                // Mark the tunnel active only from Xray's startup callback; returning
+                // from startLoop alone does not prove that the engine is ready.
+                updateNotification("Запуск защищённого соединения Snichat");
             } catch (Exception e) {
                 Log.e(TAG, "VPN startup failed", e);
                 stopTunnelLocked();
