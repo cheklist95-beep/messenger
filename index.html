@@ -1141,13 +1141,16 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!e
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
 function showSessionRetry(message){app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub',message),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)}
 applyTheme();
-// Автовход только на этом устройстве: используется сохранённый локально токен сессии.
-// На другом устройстве токена нет, поэтому потребуется номер и пароль.
+// Автовход: сразу показываем экран, чтобы медленный сервер не оставлял пустую страницу.
+// Проверка сохранённой сессии ограничена по времени; токен при сетевой ошибке не удаляется.
 (function(){const x=ls('me'),n=ls('nm'),saved=ls('tok');if(x&&n&&saved&&ls('auto')==='1'){
-  fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,tok:saved})})
+  showSessionRetry('Проверяем сохранённый вход…');
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),12000);
+  fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,tok:saved}),signal:controller.signal})
     .then(async r=>{if(r.ok){enter(x,n);return}let d={};try{d=await r.json()}catch(_){}if(r.status===403&&d.error==='Сессия недействительна'){ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');return}showSessionRetry('Сервер временно не подтвердил вход. Сохранённая сессия не удалена.');})
-    .catch(()=>showSessionRetry('Нет связи с сервером. Сохранённый вход не удалён.'));
-
+    .catch(()=>showSessionRetry('Нет ответа от сервера за 12 секунд. Сохранённый вход не удалён. Проверьте сеть и повторите попытку.'))
+    .finally(()=>clearTimeout(timeout));
 }else login()})();
 </script>
 </body>
