@@ -7,6 +7,7 @@ const server = fs.readFileSync('server.js', 'utf8');
 const auth = fs.readFileSync('supabase/functions/auth-actions/index.ts', 'utf8');
 const send = fs.readFileSync('supabase/functions/send-message/index.ts', 'utf8');
 const chat = fs.readFileSync('supabase/functions/chat-actions/index.ts', 'utf8');
+const native = fs.readFileSync('android/app/src/main/java/com/messenger/cosmic/MainActivity.java', 'utf8');
 
 function has(source, pattern, message) {
   assert.match(source, pattern, message);
@@ -22,6 +23,13 @@ has(html, /fetch\(['"]\/auth\/verify['"]/, 'Verify saved session on app restart.
 has(html, /if\(r\.ok\)\{enter\(x,n\);return\}/, 'Enter app automatically when saved session is valid.');
 has(html, /\.catch\(\(\)\s*=>showSessionRetry/, 'Network failure must not clear the saved session.');
 assert.doesNotMatch(html, /ls\(['\"](?:pw|password)['\"]/, 'Never persist the account password in local storage.');
+has(html, /nativeSessionKeys=new Set\(\['me','nm','tok','auto'\]\)/, 'Android auth session fields must use native secure storage.');
+has(html, /bridge\.saveSecureSession\(JSON\.stringify\(data\)\)/, 'Android session writes must go through the native bridge.');
+has(native, /KeyStore\.getInstance\("AndroidKeyStore"\)/, 'Native session encryption must use Android Keystore.');
+has(native, /Cipher\.getInstance\("AES\/GCM\/NoPadding"\)/, 'Native session encryption must use authenticated AES-GCM.');
+has(native, /getSecureSession\(\)/, 'Native bridge must expose encrypted session read.');
+has(native, /saveSecureSession\(String payload\)/, 'Native bridge must expose encrypted session write.');
+has(native, /isTrustedAppUrl\(uri\.toString\(\)\)/, 'WebView navigation must be restricted to the trusted app origin.');
 has(server, /const validPhone=m=>\/\^\\d\{7,15\}\$\/\.test/, 'Server must validate international phone digits.');
 has(server, /pw\.length<10\|\|pw\.length>128/, 'Server must enforce password length.');
 has(server, /if\(user&&typeof user!=='string'\)/, 'Server must reject duplicate account registration.');
