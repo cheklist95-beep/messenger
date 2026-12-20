@@ -316,6 +316,10 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request.isForMainFrame()) {
+                    // A blocked/unreachable backend commonly arrives as a WebView network
+                    // error rather than HTTP 503. Try the saved AVS profile before showing
+                    // the offline screen; the recovery method never replaces another VPN.
+                    if (tryAutoRecoverWithVpn()) return;
                     String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
                     showConnectionError(description);
                 }
@@ -325,6 +329,7 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
                 if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
+                    if (tryAutoRecoverWithVpn()) return;
                     showConnectionError(description);
                 }
             }
