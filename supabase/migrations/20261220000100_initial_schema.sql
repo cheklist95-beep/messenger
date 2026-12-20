@@ -15,6 +15,7 @@ create table if not exists public.profiles (
 create table if not exists public.chats (
   id uuid primary key default gen_random_uuid(),
   kind text not null check (kind in ('direct','group')),
+  created_by uuid not null references auth.users(id) on delete cascade,
   created_at timestamptz not null default now()
 );
 
@@ -123,13 +124,13 @@ create policy profiles_insert_self on public.profiles for insert to authenticate
 drop policy if exists chats_read_member on public.chats;
 create policy chats_read_member on public.chats for select to authenticated using (public.is_chat_member(id));
 drop policy if exists chats_create_authenticated on public.chats;
-create policy chats_create_authenticated on public.chats for insert to authenticated with check (true);
+create policy chats_create_authenticated on public.chats for insert to authenticated with check (created_by=auth.uid());
 
 drop policy if exists members_read_chat on public.chat_members;
 create policy members_read_chat on public.chat_members for select to authenticated using (public.is_chat_member(chat_id));
 drop policy if exists members_insert_self_or_owner on public.chat_members;
 create policy members_insert_self_or_owner on public.chat_members for insert to authenticated
-with check (user_id=auth.uid() or public.is_chat_admin(chat_id));
+with check ((user_id=auth.uid() and role='owner' and exists(select 1 from public.chats c where c.id=chat_id and c.created_by=auth.uid())) or public.is_chat_admin(chat_id));
 drop policy if exists members_update_owner on public.chat_members;
 create policy members_update_owner on public.chat_members for update to authenticated
 using (public.is_chat_admin(chat_id))
@@ -173,6 +174,24 @@ drop policy if exists devices_update_self on public.push_devices;
 create policy devices_update_self on public.push_devices for update to authenticated using (user_id=auth.uid()) with check (user_id=auth.uid());
 drop policy if exists devices_delete_self on public.push_devices;
 create policy devices_delete_self on public.push_devices for delete to authenticated using (user_id=auth.uid());
+
+
+-- Prevent a sender from moving a message to another chat or changing its author.
+create or replace function public.guard_message_identity()
+returns trigger language plpgsql
+set search_path = public
+as $
+begin
+  if new.chat_id <> old.chat_id or new.sender_id <> old.sender_id or new.id <> old.id then
+    raise exception 'message identity is immutable';
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists messages_identity_immutable on public.messages;
+create trigger messages_identity_immutable
+before update on public.messages
+for each row execute function public.guard_message_identity();
 
 -- Realtime: publish messages and receipts only after RLS policies are verified.
 do $$ begin
