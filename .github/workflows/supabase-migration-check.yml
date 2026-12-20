@@ -25,6 +25,8 @@ jobs:
           node-version: '20'
       - name: Check importer syntax
         run: node --check scripts/import-legacy-to-supabase.js
+      - name: Check phone, password and per-device auto-login contract
+        run: node scripts/check-auth-contract.js
       - name: Set up Deno
         uses: denoland/setup-deno@v2
         with:
