@@ -30,7 +30,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Check Edge Function TypeScript
-        run: deno check supabase/functions/health/index.ts supabase/functions/send-message/index.ts supabase/functions/sync-inbox/index.ts
+        run: deno check supabase/functions/health/index.ts supabase/functions/send-message/index.ts supabase/functions/sync-inbox/index.ts supabase/functions/chat-actions/index.ts
       - name: Verify migration files exist
         run: |
           test -s supabase/migrations/0001_snichat_staging.sql
