@@ -60,6 +60,31 @@ Deno.serve(async (request: Request) => {
     const me = String(b.me ?? "");
     if (!await authenticate(me, String(b.tok ?? ""))) return json({ error: "invalid_session" }, 403);
     const action = String(b.action ?? "");
+    if (action === "presence.set") {
+      const now = new Date().toISOString();
+      await db("snichat_presence?on_conflict=phone", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({ phone: me, last_seen: now, updated_at: now }),
+      });
+      return json({ ok: true });
+    }
+    if (action === "presence.list") {
+      const phones: string[] = Array.isArray(b.phones)
+        ? [...new Set<string>(b.phones.slice(0, 100).map((p: unknown) => String(p)).filter((p: string) => phoneOk(p)))]
+        : [];
+      if (!phones.length) return json({});
+      const rows = await db("snichat_presence?select=phone,last_seen&phone=in.(" +
+        phones.map((p: string) => encodeURIComponent(p)).join(",") + ")");
+      const result: Record<string, { lastSeen: number; online: boolean }> = {};
+      for (const phone of phones) result[phone] = { lastSeen: 0, online: false };
+      const nowMs = Date.now();
+      if (Array.isArray(rows)) for (const row of rows) {
+        const lastSeen = Date.parse(String(row.last_seen ?? "")) || 0;
+        result[String(row.phone)] = { lastSeen, online: lastSeen > 0 && nowMs - lastSeen < 60_000 };
+      }
+      return json(result);
+    }
     if (action === "contacts.find") {
       const phone = String(b.phone ?? "").replace(/\D/g, "");
       if (!phoneOk(phone) || phone === me) return json({ error: "invalid_phone" }, 400);
