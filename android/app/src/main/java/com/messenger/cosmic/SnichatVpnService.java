@@ -53,8 +53,10 @@ public final class SnichatVpnService extends VpnService {
     private volatile long tunnelGeneration;
     private volatile long lastFailoverAttemptAt;
     private static volatile boolean tunnelRunning;
+    private static volatile boolean tunnelHealthy;
 
     public static boolean isTunnelRunning() { return tunnelRunning; }
+    public static boolean isTunnelHealthy() { return tunnelRunning && tunnelHealthy; }
 
     @Override
     public void onCreate() {
@@ -91,6 +93,7 @@ public final class SnichatVpnService extends VpnService {
         synchronized (lifecycleLock) {
             if (controller != null) return;
             stopping = false;
+            tunnelHealthy = false;
             try {
                 ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
                 Network active = cm == null ? null : cm.getActiveNetwork();
@@ -136,7 +139,8 @@ public final class SnichatVpnService extends VpnService {
                 CoreCallbackHandler callback = new CoreCallbackHandler() {
                     @Override public long startup() {
                         tunnelRunning = true;
-                        updateNotification("Защищённое соединение запущено");
+                        tunnelHealthy = false;
+                        updateNotification("Туннель запущен; проверяется доступ к интернету");
                         return 0;
                     }
                     @Override public long shutdown() {
@@ -272,15 +276,24 @@ public final class SnichatVpnService extends VpnService {
     private void startHealthMonitor(long generation) {
         Thread monitor = new Thread(() -> {
             int consecutiveFailures = 0;
+            long delayMs = 2000L;
             while (!stopping && generation == tunnelGeneration) {
-                try { Thread.sleep(25_000L); } catch (InterruptedException e) { return; }
+                try { Thread.sleep(delayMs); } catch (InterruptedException e) { return; }
                 if (stopping || generation != tunnelGeneration || !tunnelRunning) return;
-                if (!hasPhysicalInternet()) continue;
+                if (!hasPhysicalInternet()) {
+                    tunnelHealthy = false;
+                    delayMs = 5000L;
+                    continue;
+                }
                 if (probeInternetThroughTunnel()) {
+                    tunnelHealthy = true;
                     consecutiveFailures = 0;
+                    delayMs = 25_000L;
                     updateNotification("Защищённое соединение работает");
                 } else {
+                    tunnelHealthy = false;
                     consecutiveFailures++;
+                    delayMs = 5000L;
                     Log.w(TAG, "VPN connectivity probe failed (" + consecutiveFailures + "/3)");
                     if (consecutiveFailures >= 3) {
                         if (switchToNextHealthyCandidate(generation)) return;
@@ -310,7 +323,11 @@ public final class SnichatVpnService extends VpnService {
     }
 
     private boolean probeInternetThroughTunnel() {
+        // Probe the actual messenger origin first, then independent HTTPS
+        // endpoints. This prevents a generic internet check from masking a
+        // blocked or unreachable Snichat backend.
         String[] probeUrls = {
+                BuildConfig.APP_URL,
                 "https://www.gstatic.com/generate_204",
                 "https://www.cloudflare.com/cdn-cgi/trace"
         };
@@ -325,7 +342,7 @@ public final class SnichatVpnService extends VpnService {
                 connection.setInstanceFollowRedirects(false);
                 connection.setRequestProperty("Cache-Control", "no-cache");
                 int code = connection.getResponseCode();
-                if (code >= 200 && code < 300) return true;
+                if (code >= 200 && code < 400) return true;
             } catch (Exception e) {
                 Log.d(TAG, "VPN connectivity probe endpoint unavailable");
             } finally {
@@ -503,6 +520,7 @@ public final class SnichatVpnService extends VpnService {
         stopping = true;
         tunnelGeneration++;
         tunnelRunning = false;
+        tunnelHealthy = false;
         if (controller != null) {
             try { controller.stopLoop(); } catch (Exception e) { Log.w(TAG, "Xray stop failed: " + e.getClass().getSimpleName()); }
             controller = null;
