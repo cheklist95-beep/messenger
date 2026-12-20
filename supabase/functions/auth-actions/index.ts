@@ -11,7 +11,6 @@ const cors = {
 const projectUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const phoneOk = (v: unknown) => /^[0-9]{7,15}$/.test(String(v ?? ""));
-const attempts = new Map<string, number[]>();
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: cors });
 
@@ -29,14 +28,6 @@ async function db(path: string, init: RequestInit = {}) {
   const raw = await response.text();
   if (!response.ok) throw new Error("database_error_" + response.status);
   return raw ? JSON.parse(raw) : null;
-}
-function limited(key: string) {
-  const now = Date.now();
-  const recent = (attempts.get(key) ?? []).filter((ts) => now - ts < 15 * 60_000);
-  if (recent.length >= 8) return false;
-  recent.push(now);
-  attempts.set(key, recent);
-  return true;
 }
 function hex(bytes: Uint8Array) {
   return [...bytes].map((v) => v.toString(16).padStart(2, "0")).join("");
@@ -72,17 +63,11 @@ function tokenMatches(credential: Record<string, unknown>, token: string, tokenH
 }
 async function issueSession(phone: string, credential: Record<string, unknown>, name: string) {
   const token = randomToken();
-  const hashes = Array.isArray(credential.tokenHashes)
-    ? credential.tokenHashes.filter((v): v is string => typeof v === "string")
-    : [];
-  hashes.push(await sha256(token));
-  const { tokenHash: _oldTokenHash, ...base } = credential;
-  const next = { ...base, tokenHashes: hashes.slice(-20), lastLogin: Date.now() };
-  await db("snichat_users?phone=eq." + encodeURIComponent(phone), {
-    method: "PATCH",
-    headers: { Prefer: "return=minimal" },
-    body: JSON.stringify({ credential: next, updated_at: new Date().toISOString() }),
+  const added = await db("rpc/snichat_auth_session", {
+    method: "POST",
+    body: JSON.stringify({ p_phone: phone, p_token_hash: await sha256(token), p_action: "add" }),
   });
+  if (added !== true) throw new Error("session_create_failed");
   return json({ ok: true, token, mode: "login", name: String(credential.name ?? name).slice(0, 30) });
 }
 
@@ -108,16 +93,11 @@ Deno.serve(async (request: Request) => {
       const hash = await sha256(token);
       if (!tokenMatches(credential, token, hash)) return json({ error: "invalid_session" }, 403);
       if (action === "verify") return json({ ok: true });
-      const hashes = Array.isArray(credential.tokenHashes)
-        ? credential.tokenHashes.filter((v): v is string => typeof v === "string" && v !== hash)
-        : [];
-      const { tokenHash: _oldTokenHash, ...base } = credential;
-      const next = { ...base, tokenHashes: hashes };
-      await db("snichat_users?phone=eq." + encodeURIComponent(phone), {
-        method: "PATCH",
-        headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ credential: next, updated_at: new Date().toISOString() }),
+      const revoked = await db("rpc/snichat_auth_session", {
+        method: "POST",
+        body: JSON.stringify({ p_phone: phone, p_token_hash: hash, p_action: "revoke" }),
       });
+      if (revoked !== true) return json({ error: "invalid_session" }, 403);
       return json({ ok: true });
     }
 
@@ -125,7 +105,11 @@ Deno.serve(async (request: Request) => {
     if (password.length < 10 || password.length > 128) {
       return json({ error: "Введите пароль от 10 до 128 символов" }, 400);
     }
-    if (!limited(phone)) return json({ error: "Слишком много попыток. Попробуйте позже." }, 429);
+    const allowed = await db("rpc/snichat_auth_rate_limit", {
+      method: "POST",
+      body: JSON.stringify({ p_phone: phone, p_limit: 8, p_window_seconds: 900 }),
+    });
+    if (allowed !== true) return json({ error: "Слишком много попыток. Попробуйте позже." }, 429);
 
     const rows = await db("snichat_users?select=credential&phone=eq." + encodeURIComponent(phone));
     const existing = Array.isArray(rows) && rows.length ? rows[0].credential : null;
