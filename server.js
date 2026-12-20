@@ -146,7 +146,8 @@ async function pushTo(to,m){
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
   const u=new URL(req.url,'http://x');
-  if(req.method==='GET'&&u.pathname==='/__snichat_health'){const ok=ready&&!!(UP&&UT);res.writeHead(ok?200:503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok,service:'snichat-api',ready,storageConfigured:!!(SB&&SBK),databaseConfigured:!!(UP&&UT),sse:true,uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString()}));return}\n  const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
+  if(req.method==='GET'&&u.pathname==='/__snichat_health'){const ok=ready&&!!(UP&&UT);res.writeHead(ok?200:503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok,service:'snichat-api',ready,storageConfigured:!!(SB&&SBK),databaseConfigured:!!(UP&&UT),sse:true,uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString()}));return}
+  const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
   if(req.method==='GET'&&im){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public,max-age=86400'});res.end(icon(+im[1]));return}
   if(req.method==='GET'&&u.pathname==='/vapid'){res.end(vapidKeys.publicKey);return}
   if(req.method==='GET'&&u.pathname==='/stream'){
