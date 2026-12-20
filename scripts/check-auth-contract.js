@@ -32,11 +32,18 @@ has(auth, /scrypt\(new TextEncoder\(\)\.encode\(password\), salt, 16384, 8, 1, 6
 has(auth, /action === "register"/, 'Staging auth must support registration.');
 has(auth, /action !== "register" && action !== "login"/, 'Staging auth must support login.');
 has(auth, /action === "verify" \|\| action === "logout"/, 'Staging auth must verify and revoke sessions.');
-has(auth, /hashes\.slice\(-20\)/, 'Keep separate sessions for multiple devices.');
+has(auth, /rpc\/snichat_auth_session/, 'Session changes must use atomic database RPCs.');
+has(auth, /rpc\/snichat_auth_rate_limit/, 'Login throttling must be shared across Edge Function instances.');
+assert.doesNotMatch(auth, /const attempts = new Map/, 'Do not use per-instance memory for production auth throttling.');
 has(auth, /crypto\.getRandomValues\(new Uint8Array\(32\)\)/, 'Each device login must receive a cryptographically random session token.');
-has(auth, /v !== hash/, 'Logout must revoke only the current device token.');
+has(auth, /p_action: "revoke"/, 'Logout must revoke only the current device token hash.');
 has(auth, /response\.status === 409/, 'Duplicate phone registration must be rejected.');
 has(send, /chatKey = "group_" \+ groupId/, 'Group send key must match legacy media and history keys.');
 has(chat, /chatKey = "group_" \+ groupId/, 'Group edit/delete key must match legacy media and history keys.');
+const authSql = fs.readFileSync('supabase/migrations/20261220000200_auth_atomicity.sql', 'utf8');
+has(authSql, /create or replace function public\.snichat_auth_session/, 'Atomic device-session RPC migration is required.');
+has(authSql, /create or replace function public\.snichat_auth_rate_limit/, 'Shared auth rate-limit RPC migration is required.');
+has(authSql, /grant execute on function public\.snichat_auth_session\(text, text, text\) to service_role/, 'Only service role may execute session RPC.');
+has(authSql, /grant execute on function public\.snichat_auth_rate_limit\(text, integer, integer\) to service_role/, 'Only service role may execute rate-limit RPC.');
 
 console.log('Snichat phone/password, per-device session and group-key contracts: OK');
