@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK # edge gateway test build
 
 on:
   workflow_dispatch:
