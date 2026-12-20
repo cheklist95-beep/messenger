@@ -464,7 +464,7 @@ function login(msg){
     go.disabled=true;go.textContent='Проверяем...';e.textContent='';
     try{
       const legacyTok=ls('tok')||'';
-      const r=await fetch('/auth/'+(mode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,password,name:nm,legacyTok})});
+      const r=await edgeRequest('/auth/'+(mode==='register'?'register':'login'),{me:x,password,name:nm,legacyTok});
       const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'Не удалось выполнить вход');
       ls('me',x);ls('nm',data.name||nm);
       if(!data.token||ls('tok',data.token)!==data.token)throw new Error('Не удалось безопасно сохранить сессию на устройстве');
@@ -498,8 +498,46 @@ const tok=()=>ls('tok')||'';
 const photoUrlCache={};
 let authExpired=false;
 function expireAuth(){if(authExpired)return;authExpired=true;me='';ls('tok',null);ls('auto','0');login('Сессия завершилась. Войдите снова по номеру и паролю.');}
-const api=(p,b)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({me,tok:tok()},b))}).then(async r=>{if(r.status===403&&me){let invalid=false;try{const d=await r.clone().json();invalid=d&&d.error==='Сессия недействительна'}catch(_){}if(invalid)expireAuth()}return r});
-const inflight={};let es=null,esTimer=null;
+function edgeRequest(path,payload={},method='POST'){
+  const configured=String(window.SNICHAT_EDGE_BASE||'').trim().replace(/\/$/,'');
+  if(!configured)return fetch(path,{method,headers:{'Content-Type':'application/json'},...(method==='GET'?{}:{body:JSON.stringify(payload)})});
+  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co\/functions\/v1$/i.test(configured)){
+    return Promise.resolve(new Response(JSON.stringify({error:'Некорректный адрес Supabase Edge Functions'}),{status:503,headers:{'Content-Type':'application/json'}}));
+  }
+  let fn='',body={...payload};
+  if(path==='/vapid'){fn='push-actions';return fetch(configured+'/'+fn,{method:'GET'});}
+  if(path.startsWith('/auth/')){fn='auth-actions';body.action=path.slice('/auth/'.length);}
+  else if(path==='/send'||path==='/groups/send')fn='send-message';
+  else if(path==='/groups/list'){fn='group-actions';body.action='list';}
+  else if(path==='/groups/create'){fn='group-actions';body.action='create';}
+  else if(path==='/groups/manage')fn='group-actions';
+  else if(path==='/contacts/find'){fn='contacts-profile';body.action='contacts.find';}
+  else if(path==='/contacts/match'){fn='contacts-profile';body.action='contacts.match';}
+  else if(path==='/contacts/blocked'){fn='contacts-profile';body.action='contacts.blocked';}
+  else if(path==='/contacts/block'){fn='contacts-profile';body.action='contacts.block';}
+  else if(path==='/profile/get'){fn='contacts-profile';body.action='profile.get';}
+  else if(path==='/profile/update'){fn='contacts-profile';body.action='profile.update';}
+  else if(path==='/presence'){fn='contacts-profile';body.action='presence.set';}
+  else if(path==='/presence/list'){fn='contacts-profile';body.action='presence.list';}
+  else if(path==='/ack'){fn='chat-actions';body.action='ack';}
+  else if(path==='/read'){fn='chat-actions';body.action='read';}
+  else if(path==='/chat/delete'){fn='chat-actions';body.action='chat.delete';}
+  else if(path==='/message/edit'){fn='chat-actions';body.action='edit';}
+  else if(path==='/message/delete'){fn='chat-actions';body.action='delete';}
+  else if(path==='/sync'){fn='sync-inbox';}
+  else if(path==='/fcm/register'){fn='push-actions';body.action='fcm.register';}
+  else if(path==='/sub'){fn='push-actions';body.action='web.subscribe';}
+  else {
+    const groupMedia=path.match(/^\/groups\/media\/(prepare|complete|url)$/);
+    const directMedia=path.match(/^\/(photos|videos|audio)\/(prepare|complete|url)$/);
+    if(groupMedia){fn='media-actions';body.action=groupMedia[1];}
+    else if(directMedia){fn='media-actions';body.kind=directMedia[1]==='photos'?'photo':directMedia[1]==='videos'?'video':'audio';body.action=directMedia[2];}
+    else return Promise.resolve(new Response(JSON.stringify({error:'Маршрут пока не подключён к новому серверу'}),{status:501,headers:{'Content-Type':'application/json'}}));
+  }
+  return fetch(configured+'/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+}
+const api=(p,b)=>edgeRequest(p,Object.assign({me,tok:tok()},b)).then(async r=>{if(r.status===403&&me){let invalid=false;try{const d=await r.clone().json();invalid=d&&(d.error==='Сессия недействительна'||d.error==='invalid_session')}catch(_){}if(invalid)expireAuth()}return r});
+const inflight={};let relayTimer=null,relayBusy=false;
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
@@ -508,19 +546,37 @@ async function relaySend(p,m){
     else if(r.status===403){m.st='blocked';save();refresh(p)}
   }catch(_){}finally{delete inflight[m.id]}
 }
-function startRelay(){
-  if(es){try{es.close()}catch(_){}es=null}clearTimeout(esTimer);if(!me)return;
+async function pollInbox(){
+  if(!me||relayBusy)return;
+  relayBusy=true;
   try{
-    const cur=es=new EventSource('/stream?me='+encodeURIComponent(me)+'&tok='+encodeURIComponent(tok()));
-    cur.addEventListener('d',ev=>{try{const d=JSON.parse(ev.data);const m=list_(String(d.phone)).find(x=>x.id===d.id);if(m&&m.st!=='read'){m.st='delivered';save();refresh(String(d.phone))}}catch(_){}});
-    cur.addEventListener('r',ev=>{try{const d=JSON.parse(ev.data);(d.ids||[]).forEach(id=>{const m=list_(String(d.phone)).find(x=>x.id===id);if(m)m.st='read'});save();refresh(String(d.phone))}catch(_){}});
-    cur.onopen=()=>{if(es===cur){status='онлайн';setStatus();flushAll()}};
-    const applyMessageChange=(d,deleted)=>{const key=String(d.chat||'');const target=list_(key).find(m=>String(m.id)===String(d.id)&&String(m.from)===String(d.from));if(!target)return;if(deleted){target.deleted=true;target.text=''}else{target.text=String(d.text||'');target.edited=true}save();if(view.t==='chat'&&view.p===key)refresh(key)};
-    cur.addEventListener('e',ev=>{try{applyMessageChange(JSON.parse(ev.data),false)}catch(_){}});
-    cur.addEventListener('x',ev=>{try{applyMessageChange(JSON.parse(ev.data),true)}catch(_){}});
-    cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);if(d.groupId){const key='g:'+String(d.groupId);ingestGroup(key,d);refresh(key);api('/ack',{ids:[d.id],from:String(d.from),groupId:String(d.groupId)}).catch(()=>{})}else{ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo,d.videoId);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}}catch(_){}});
-    cur.onerror=()=>{if(es===cur){status='нет связи с сервером, переподключение...';setStatus();try{cur.close()}catch(_){}esTimer=setTimeout(startRelay,4000)}};
-  }catch(_){esTimer=setTimeout(startRelay,8000)}
+    const r=await api('/sync',{});
+    if(!r.ok)return;
+    const d=await r.json().catch(()=>({}));
+    for(const message of (Array.isArray(d.messages)?d.messages:[])){
+      if(!message||!message.id||!message.from)continue;
+      if(message.groupId){
+        const key='g:'+String(message.groupId);
+        ingestGroup(key,message);
+        if(view.t==='chat'&&view.p===key)refresh(key);
+      }else{
+        const from=String(message.from);
+        ingest(from,message.id,message.text,message.ts,message.name,message.photoId,message.audioId,message.replyTo,message.videoId);
+        refresh(from);
+      }
+      api('/ack',{ids:[String(message.id)],from:String(message.from),groupId:message.groupId?String(message.groupId):''}).catch(()=>{});
+    }
+    if(status!=='онлайн'){status='онлайн';setStatus()}
+  }catch(_){
+    status='нет связи с сервером, переподключение...';setStatus();
+  }finally{relayBusy=false}
+}
+function startRelay(){
+  if(!me)return;
+  if(relayTimer)clearInterval(relayTimer);
+  status='подключение к серверу...';setStatus();
+  pollInbox();
+  relayTimer=setInterval(()=>{if(!document.hidden)pollInbox()},4000);
 }
 function ingestGroup(key,d){
   const id=String(d.groupId||'');if(!id)return;
@@ -555,7 +611,7 @@ async function enablePush(ask){
   let perm=Notification.permission;if(perm==='default'&&ask)perm=await Notification.requestPermission();
   if(perm!=='granted')return perm;
   const reg=await getSwRegistration();await navigator.serviceWorker.ready;
-  const key=await(await fetch('/vapid')).text();
+  const key=await(await edgeRequest('/vapid',{},'GET')).text();
   const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(key)});
   await api('/sub',{sub:sub.toJSON()});return 'ok';
 }
@@ -1159,14 +1215,14 @@ function fillChat(){
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
   box.textContent='';box.append(frag);markRead(p);box.scrollTop=box.scrollHeight;
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!es||es.readyState===2)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!relayTimer)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
 function showSessionRetry(message){app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub',message),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)}
 applyTheme();
 // Автовход только на этом устройстве: используется сохранённый локально токен сессии.
 // На другом устройстве токена нет, поэтому потребуется номер и пароль.
 (function(){const x=ls('me'),n=ls('nm'),saved=ls('tok');if(x&&n&&saved&&ls('auto')==='1'){
-  fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,tok:saved})})
+  edgeRequest('/auth/verify',{me:x,tok:saved})
     .then(async r=>{if(r.ok){enter(x,n);return}let d={};try{d=await r.json()}catch(_){}if(r.status===403&&d.error==='Сессия недействительна'){ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');return}showSessionRetry('Сервер временно не подтвердил вход. Сохранённая сессия не удалена.');})
     .catch(()=>showSessionRetry('Нет связи с сервером. Сохранённый вход не удалён.'));
 
