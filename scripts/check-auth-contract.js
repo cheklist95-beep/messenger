@@ -15,11 +15,20 @@ function has(source, pattern, message) {
 
 has(html, /a\.type\s*=\s*['"]tel['"]/, 'Registration/login must request a phone number.');
 has(html, /pw\.type\s*=\s*['"]password['"]/, 'Password input is required.');
-has(html, /fetch\(['"]\/auth\/['"]/, 'Client must use server-side register/login.');
+has(html, /edgeRequest\('\/auth\//, 'Client auth must use the configurable Edge Function transport.');
+has(html, /window\.SNICHAT_EDGE_BASE/, 'Supabase endpoint must be explicitly configurable and opt-in.');
+has(html, /fn='auth-actions'/, 'Auth requests must route to auth-actions.');
+has(html, /fn='send-message'/, 'Message sends must route to send-message.');
+has(html, /fn='contacts-profile'/, 'Contacts/profile/presence must route to contacts-profile.');
+has(html, /fn='media-actions'/, 'Media requests must route to media-actions.');
+has(html, /fn='push-actions'/, 'Push registration must route to push-actions.');
+has(html, /fn='sync-inbox'/, 'Inbox polling must route to sync-inbox.');
+has(html, /setInterval\(\(\)=>\{if\(!document\.hidden\)pollInbox\(\)\},4000\)/, 'Staging inbox transport must poll for messages when SSE is unavailable.');
+assert.doesNotMatch(html, /new EventSource\(/, 'Staging client must not depend on unavailable cross-origin SSE.');
 has(html, /ls\(['"]me['"],\s*x\)/, 'Remember normalized account phone on this device.');
 has(html, /ls\(['"]tok['"],\s*data\.token\)/, 'Remember session token on this device.');
 has(html, /ls\(['"]auto['"],\s*['"]1['"]\)/, 'Enable automatic login after successful sign-in.');
-has(html, /fetch\(['"]\/auth\/verify['"]/, 'Verify saved session on app restart.');
+has(html, /edgeRequest\('\/auth\/verify'/, 'Verify saved session on app restart through the selected backend.');
 has(html, /if\(r\.ok\)\{enter\(x,n\);return\}/, 'Enter app automatically when saved session is valid.');
 has(html, /\.catch\(\(\)\s*=>showSessionRetry/, 'Network failure must not clear the saved session.');
 assert.doesNotMatch(html, /ls\(['\"](?:pw|password)['\"]/, 'Never persist the account password in local storage.');
