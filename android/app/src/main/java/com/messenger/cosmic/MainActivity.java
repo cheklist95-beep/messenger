@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private static final int VPN_CONSENT_REQUEST = 706;
     private String pendingVpnProfileId;
     private boolean vpnRecoveryInProgress;
+    private volatile boolean mainFrameLoadFailed;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -193,6 +194,13 @@ public class MainActivity extends Activity {
                             }
                             edit.apply();
                             android.util.Log.i("Snichat", "VPN bootstrap profile stored in Android Keystore");
+                            runOnUiThread(() -> {
+                                if (mainFrameLoadFailed && !isFinishing()) {
+                                    if (!tryAutoRecoverWithVpn()) {
+                                        showConnectionError("Основное соединение недоступно. Повторите подключение.");
+                                    }
+                                }
+                            });
                             return;
                         }
                     }
@@ -412,6 +420,7 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request.isForMainFrame()) {
+                    mainFrameLoadFailed = true;
                     // A blocked/unreachable backend commonly arrives as a WebView network
                     // error rather than HTTP 503. Try the saved AVS profile before showing
                     // the offline screen; the recovery method never replaces another VPN.
@@ -425,6 +434,7 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
                 if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
+                    mainFrameLoadFailed = true;
                     if (tryAutoRecoverWithVpn()) return;
                     showConnectionError(description);
                 }
@@ -434,6 +444,7 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request.isForMainFrame()) {
+                    mainFrameLoadFailed = true;
                     int status = response.getStatusCode();
                     if (status == 503 && tryAutoRecoverWithVpn()) return;
                     showConnectionError("Ошибка сервера: HTTP " + status);
@@ -444,6 +455,12 @@ public class MainActivity extends Activity {
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
                 showConnectionError("Не удалось проверить защищённое соединение.");
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (url != null && url.startsWith(APP_URL)) mainFrameLoadFailed = false;
             }
 
             @Override
