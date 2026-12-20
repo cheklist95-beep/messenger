@@ -148,6 +148,7 @@ const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://x');
   const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
   if(req.method==='GET'&&im){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public,max-age=86400'});res.end(icon(+im[1]));return}
+  if(req.method==='GET'&&u.pathname==='/__snichat_health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,service:'snichat',databaseConfigured:!!(UP&&UT),mediaConfigured:!!(SB&&SBK),pushConfigured:!!(vapidKeys&&vapidKeys.publicKey),sse:true,uptimeSeconds:Math.floor(process.uptime())}));return}
   if(req.method==='GET'&&u.pathname==='/vapid'){res.end(vapidKeys.publicKey);return}
   if(req.method==='GET'&&u.pathname==='/stream'){
     const me=u.searchParams.get('me');if(!auth(me,u.searchParams.get('tok'))){res.writeHead(403).end();return}
