@@ -244,8 +244,18 @@ public final class SnichatVpnService extends VpnService {
             }
         }
 
-        // autoOutboundsInterface above applies to all Xray-generated outbound
-        // connections, including DNS, without pinning them to a stale interface.
+        // Remove interface pins inherited from desktop exports. A stale
+        // sockopt.interface overrides the TUN-level automatic binding and can
+        // break the tunnel after Android changes from Wi-Fi to cellular.
+        for (int i = 0; i < outbounds.length(); i++) {
+            JSONObject outbound = outbounds.optJSONObject(i);
+            if (outbound == null) continue;
+            JSONObject stream = outbound.optJSONObject("streamSettings");
+            JSONObject sockopt = stream == null ? null : stream.optJSONObject("sockopt");
+            if (sockopt != null) sockopt.remove("interface");
+        }
+
+        // autoOutboundsInterface above now owns physical-network selection.
         return root.toString();
     }
 
