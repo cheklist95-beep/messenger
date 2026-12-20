@@ -485,7 +485,7 @@ public class MainActivity extends Activity {
     }
 
     private void showVpnMenu() {
-        String[] actions = {"Импортировать 9 AVS JSON", "Подключить AVS-профиль", "Отключить встроенный VPN"};
+        String[] actions = {"Импортировать AVS JSON", "Подключить AVS-профиль", "Отключить встроенный VPN"};
         new AlertDialog.Builder(this)
                 .setTitle("Защищённое соединение Snichat")
                 .setItems(actions, (dialog, which) -> {
@@ -526,8 +526,8 @@ public class MainActivity extends Activity {
                 } else if (data.getData() != null) {
                     uris.add(data.getData());
                 }
-                if (uris.size() != SnichatAvsProfileCatalog.all().size()) {
-                    throw new IllegalArgumentException("Выбрано " + uris.size() + " файлов. Нужно выбрать ровно 9 JSON.");
+                if (uris.isEmpty() || uris.size() > SnichatAvsProfileCatalog.all().size()) {
+                    throw new IllegalArgumentException("Выбери от 1 до 9 AVS JSON-файлов.");
                 }
 
                 java.util.LinkedHashMap<String, String> profiles = new java.util.LinkedHashMap<>();
@@ -539,10 +539,18 @@ public class MainActivity extends Activity {
                         throw new IllegalArgumentException("Один из AVS-профилей выбран дважды");
                     }
                 }
-                SnichatVpnProfileStore.saveCompleteAvsSet(this, profiles);
+
+                // Validate the entire selected batch before writing any profile.
+                // Profiles are then stored individually, so the user can import
+                // the available exports now and add the remaining profiles later.
+                for (java.util.Map.Entry<String, String> profile : profiles.entrySet()) {
+                    SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profile.getKey());
+                    SnichatVpnProfileStore.save(this, entry.label, profile.getValue());
+                }
+                int importedCount = profiles.size();
                 runOnUiThread(() -> new AlertDialog.Builder(this)
                         .setTitle("Импорт завершён")
-                        .setMessage("Все 9 AVS-профилей проверены и сохранены в зашифрованном хранилище Android.")
+                        .setMessage("Проверено и сохранено профилей: " + importedCount + ". Остальные можно добавить позже.")
                         .setPositiveButton("Выбрать профиль", (d, w) -> showStoredVpnProfiles())
                         .setNegativeButton("Закрыть", null)
                         .show());
@@ -582,7 +590,7 @@ public class MainActivity extends Activity {
         if (available.isEmpty()) {
             new AlertDialog.Builder(this)
                     .setTitle("Профили не импортированы")
-                    .setMessage("Сначала выбери все 9 AVS JSON-файлов через пункт «Импортировать».")
+                    .setMessage("Сначала импортируй хотя бы один AVS JSON-файл через пункт «Импортировать».")
                     .setPositiveButton("Импортировать", (d, w) -> openAvsImportPicker())
                     .setNegativeButton("Закрыть", null)
                     .show();
