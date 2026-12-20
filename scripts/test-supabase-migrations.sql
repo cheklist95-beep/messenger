@@ -22,7 +22,6 @@ DECLARE
   v_credential jsonb;
   token text;
 BEGIN
-  -- Phone uniqueness and validation.
   INSERT INTO public.snichat_users(phone, credential)
   VALUES ('491234567890', '{"salt":"00","passwordHash":"00","tokenHashes":[]}'::jsonb);
   BEGIN
@@ -32,7 +31,6 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
-  -- Shared atomic rate limit: exactly 8 allowed attempts in a 15-minute window.
   DELETE FROM public.snichat_auth_attempts WHERE phone = '491234567890';
   FOR i IN 1..8 LOOP
     SELECT public.snichat_auth_rate_limit('491234567890', 8, 900) INTO allowed;
@@ -41,7 +39,6 @@ BEGIN
   SELECT public.snichat_auth_rate_limit('491234567890', 8, 900) INTO allowed;
   IF allowed THEN RAISE EXCEPTION 'rate limit allowed attempt 9'; END IF;
 
-  -- Device sessions are independently added, capped at 20, and individually revoked.
   FOR i IN 1..22 LOOP
     token := lpad(to_hex(i), 64, '0');
     IF NOT public.snichat_auth_session('491234567890', token, 'add') THEN
@@ -63,15 +60,13 @@ BEGIN
     RAISE EXCEPTION 'revoked session still exists';
   END IF;
 
-  -- Invalid RPC inputs must fail closed.
   IF public.snichat_auth_session('bad', repeat('a',64), 'add') THEN
     RAISE EXCEPTION 'invalid session input was accepted';
   END IF;
 END $$;
 
--- Anonymous clients must not read application tables or execute auth RPCs.
 SET LOCAL ROLE anon;
-DO $
+DO $$
 BEGIN
   BEGIN
     PERFORM 1 FROM public.snichat_users;
@@ -83,7 +78,7 @@ BEGIN
     RAISE EXCEPTION 'anon unexpectedly executed auth rate-limit RPC';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END $;
+END $$;
 RESET ROLE;
 
 DO $$
