@@ -19,7 +19,7 @@ DO $$
 DECLARE
   i integer;
   allowed boolean;
-  credential jsonb;
+  v_credential jsonb;
   token text;
 BEGIN
   -- Phone uniqueness and validation.
@@ -48,18 +48,18 @@ BEGIN
       RAISE EXCEPTION 'session add failed at %', i;
     END IF;
   END LOOP;
-  SELECT credential INTO credential FROM public.snichat_users WHERE phone = '491234567890';
-  IF jsonb_array_length(credential->'tokenHashes') <> 20 THEN
+  SELECT u.credential INTO v_credential FROM public.snichat_users u WHERE u.phone = '491234567890';
+  IF jsonb_array_length(v_credential->'tokenHashes') <> 20 THEN
     RAISE EXCEPTION 'session cap is not 20';
   END IF;
-  IF credential->'tokenHashes' ? lpad(to_hex(1), 64, '0') THEN
+  IF v_credential->'tokenHashes' ? lpad(to_hex(1), 64, '0') THEN
     RAISE EXCEPTION 'oldest session was not evicted';
   END IF;
   IF NOT public.snichat_auth_session('491234567890', lpad(to_hex(22), 64, '0'), 'revoke') THEN
     RAISE EXCEPTION 'session revoke failed';
   END IF;
-  SELECT credential INTO credential FROM public.snichat_users WHERE phone = '491234567890';
-  IF credential->'tokenHashes' ? lpad(to_hex(22), 64, '0') THEN
+  SELECT u.credential INTO v_credential FROM public.snichat_users u WHERE u.phone = '491234567890';
+  IF v_credential->'tokenHashes' ? lpad(to_hex(22), 64, '0') THEN
     RAISE EXCEPTION 'revoked session still exists';
   END IF;
 
