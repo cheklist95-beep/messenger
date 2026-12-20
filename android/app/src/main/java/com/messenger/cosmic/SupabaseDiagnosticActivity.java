@@ -25,8 +25,11 @@ public class SupabaseDiagnosticActivity extends Activity {
         {"Yandex Cloud", "https://yandex.cloud/"},
         {"Yandex Object Storage", "https://storage.yandexcloud.net/"},
         {"Yandex Cloud API", "https://api.yandexcloud.net/"},
-        {"RuStore", "https://rustore.ru/"},
-        {"RuStore Push API", "https://vkpns.rustore.ru/"}
+        {"RuStore website", "https://rustore.ru/"},
+        {"RuStore Public API (new)", "https://public-api-m.rustore.ru/"},
+        {"RuStore Push API (new)", "https://vkpns-dg.rustore.ru/"},
+        {"RuStore Universal Push API", "https://vkpns-universal.rustore.ru/"},
+        {"RuStore Push API (legacy)", "https://vkpns.rustore.ru/"}
     };
 
     private TextView resultView;
