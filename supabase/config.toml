@@ -21,3 +21,6 @@ verify_jwt = false
 [functions.media-actions]
 verify_jwt = false
 
+
+[functions.auth-actions]
+verify_jwt = false
