@@ -26,6 +26,8 @@ assert.doesNotMatch(html, /ls\(['\"](?:pw|password)['\"]/, 'Never persist the ac
 has(html, /nativeSessionKeys=new Set\(\['me','nm','tok','auto'\]\)/, 'Android auth session fields must use native secure storage.');
 has(html, /bridge\.saveSecureSession\(JSON\.stringify\(data\)\)/, 'Android session writes must go through the native bridge.');
 has(html, /frame-src 'none'/, 'Embedded frames must be blocked from accessing the native WebView bridge.');
+has(html, /bridge\.saveSecureSession\(JSON\.stringify\(legacy\)\)/, 'Existing Android WebView sessions must migrate into Keystore on upgrade.');
+has(html, /localStorage\.removeItem\(key\)/, 'Migrated plaintext session values must be removed from localStorage.');
 has(native, /KeyStore\.getInstance\("AndroidKeyStore"\)/, 'Native session encryption must use Android Keystore.');
 has(native, /Cipher\.getInstance\("AES\/GCM\/NoPadding"\)/, 'Native session encryption must use authenticated AES-GCM.');
 has(native, /getSecureSession\(\)/, 'Native bridge must expose encrypted session read.');
