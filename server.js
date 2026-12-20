@@ -202,6 +202,22 @@ const server=http.createServer(async(req,res)=>{
       const token=crypto.randomBytes(32).toString('hex');user.tokenHashes=Array.isArray(user.tokenHashes)?user.tokenHashes:[];user.tokenHashes.push(hashToken(token));user.lastLogin=Date.now();save();
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,token,mode:'login',name:user.name||''}));return;
     }
+    if(u.pathname==='/vpn/profiles'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
+      if(!limited('vpn-profile|'+String(b.me),30,60*60*1000)){res.writeHead(429,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Слишком частые запросы профиля'}));return}
+      const raw=process.env.SNICHAT_AVS_PROFILE_DE_LTE_2;
+      if(!raw){res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'VPN-профиль пока не настроен на сервере'}));return}
+      try{
+        const profile=JSON.parse(raw);
+        const remarks=String(profile.remarks||'').toLowerCase();
+        const outbounds=Array.isArray(profile.outbounds)?profile.outbounds:[];
+        const compatible=outbounds.some(o=>o&&String(o.protocol||'').toLowerCase()==='vless'&&o.streamSettings&&String(o.streamSettings.network||'tcp').toLowerCase()==='tcp'&&String(o.streamSettings.security||'').toLowerCase()==='reality');
+        if(!remarks.includes('германия')||!remarks.includes('lte')||!remarks.includes('№2')||!compatible)throw new Error('invalid profile');
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}).end(JSON.stringify({profiles:{de_lte_2:profile}}));return;
+      }catch(e){
+        res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'VPN-профиль сервера не прошёл проверку'}));return;
+      }
+    }
     if(!auth(b.me,b.tok)){res.writeHead(403).end();return}
     if(u.pathname==='/fcm/register'){
       const token=String(b.token||'').trim();
