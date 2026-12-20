@@ -539,7 +539,7 @@ public class MainActivity extends Activity {
                         throw new IllegalArgumentException("Один из AVS-профилей выбран дважды");
                     }
                 }
-                SnichatAvsProfileStore.saveCompleteAvsSet(this, profiles);
+                SnichatVpnProfileStore.saveCompleteAvsSet(this, profiles);
                 runOnUiThread(() -> new AlertDialog.Builder(this)
                         .setTitle("Импорт завершён")
                         .setMessage("Все 9 AVS-профилей проверены и сохранены в зашифрованном хранилище Android.")
