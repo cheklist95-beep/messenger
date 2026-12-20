@@ -46,6 +46,7 @@ import android.widget.EditText;
 import android.widget.Toast;
 
 public class MainActivity extends Activity {
+    // Mobile-network test endpoint: Cloudflare Worker forwards to the existing backend.
     private static final String APP_URL = "https://snichat.cheklist95.workers.dev/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
