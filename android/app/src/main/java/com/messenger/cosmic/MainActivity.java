@@ -451,6 +451,7 @@ public class MainActivity extends Activity {
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
         webView.loadUrl(APP_URL);
+        provisionBundledAvsProfile();
         autoStartSavedVpnProfile();
     }
 
@@ -577,6 +578,40 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
+    }
+
+    /**
+     * Installs the bundled Germany LTE #2 profile into Android Keystore storage.
+     * The JSON is packaged to allow first-run recovery even when the messenger
+     * backend cannot be reached before the VPN starts.
+     */
+    private void provisionBundledAvsProfile() {
+        final String profileId = "de_lte_2";
+        final SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
+        if (entry == null) return;
+        try {
+            if (!SnichatVpnLauncher.hasStoredProfile(this, entry.label)) {
+                StringBuilder json = new StringBuilder();
+                try (InputStream input = getAssets().open("avs/de_lte_2.json");
+                     java.io.InputStreamReader reader = new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8)) {
+                    char[] buffer = new char[8192];
+                    int count;
+                    while ((count = reader.read(buffer)) != -1) {
+                        json.append(buffer, 0, count);
+                        if (json.length() > 2_000_000) throw new IllegalStateException("Bundled AVS profile exceeds size limit");
+                    }
+                }
+                String profileJson = json.toString();
+                SnichatAvsProfileCatalog.validate(profileId, profileJson);
+                SnichatVpnProfileStore.save(this, entry.label, profileJson);
+            }
+            android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+            if (prefs.getString("last_profile_id", "").isEmpty()) {
+                prefs.edit().putString("last_profile_id", profileId).apply();
+            }
+        } catch (Exception e) {
+            android.util.Log.e("Snichat", "Bundled AVS profile provisioning failed", e);
+        }
     }
 
     private void saveManualAvsProfile(String json, String id) throws Exception {
