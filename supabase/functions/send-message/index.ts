@@ -10,6 +10,15 @@ const cors = {
 const projectUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const phoneOk = (v: unknown) => /^[0-9]{7,15}$/.test(String(v ?? ""));
+const sendWindows = new Map<string, number[]>();
+function allowSend(phone: string) {
+  const now = Date.now();
+  const recent = (sendWindows.get(phone) ?? []).filter(ts => now - ts < 60_000);
+  if (recent.length >= 120) return false;
+  recent.push(now);
+  sendWindows.set(phone, recent);
+  return true;
+}
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: cors });
 
@@ -53,14 +62,15 @@ Deno.serve(async (request: Request) => {
     const me = String(b.me ?? "");
     const tok = String(b.tok ?? "");
     const id = String(b.id ?? "").slice(0, 40);
-    const text = typeof b.text === "string" ? b.text.slice(0, 1000) : "";
+    const text = typeof b.text === "string" ? b.text.slice(0, groupId ? 1000 : 4000) : "";
     const groupId = String(b.groupId ?? "");
     const to = String(b.to ?? "");
     const isGroup = Boolean(groupId);
     if (!phoneOk(me) || tok.length < 32 || !id || (!text.trim() && !b.photoId && !b.videoId && !b.audioId)) {
       return json({ error: "invalid_request" }, 400);
     }
-    if (!isGroup && !phoneOk(to)) return json({ error: "invalid_recipient" }, 400);
+    if (!isGroup && (!phoneOk(to) || to === me)) return json({ error: "invalid_recipient" }, 400);
+    if (!allowSend(me)) return json({ error: "rate_limited" }, 429);
 
     const credentials = await db("snichat_users?select=credential&phone=eq." + encodeURIComponent(me));
     if (!Array.isArray(credentials) || !credentials.length) return json({ error: "invalid_session" }, 403);
