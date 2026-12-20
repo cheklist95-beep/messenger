@@ -233,7 +233,7 @@ The Android service now transforms the supplied desktop-style profile shape at r
 
 ## Superseding catalog — nine requested AVS profile identities (2026-12-20)
 
-The earlier six-profile catalog above is obsolete. The current Java catalog reflects nine profile identities requested for the Snichat VPN menu. Important: the accessible conversation archive does not currently contain all nine complete raw JSON payloads. Eight complete profile JSON payloads are now confirmed from the user's supplied messages: Netherlands, Japan, Germany LTE #2, Germany LTE #4, Poland LTE #3, USA LTE #1, Germany TLS, Germany WS, and Germany XHTTP. The Netherlands profile is the only one not yet confirmed in the current sequential import batch. The nine catalog labels are an import target, not proof that all nine credentials have been stored or tested. Credentials and endpoints remain excluded from Git:
+The earlier six-profile catalog above is obsolete. The current Java catalog reflects nine profile identities requested for the Snichat VPN menu. Important: the accessible conversation archive does not currently contain all nine complete raw JSON payloads. Eight complete profile JSON payloads are now confirmed from the user's supplied messages: Netherlands, Japan, Germany LTE #2, Germany LTE #4, Poland LTE #3, USA LTE #1, Germany TLS, Germany WS, and Germany XHTTP. All nine catalog profile JSON payloads have now been supplied in the conversation. The nine catalog labels are an import target, not proof that all nine credentials have been stored or tested. Credentials and endpoints remain excluded from Git:
 
 | ID | Display label | Protocol | Transport/security |
 |---|---|---|---|
@@ -293,7 +293,7 @@ Implemented in `SnichatVpnService` on the development branch:
 
 Limitations and test requirements:
 - This is reachability-based fallback, not a latency/ranking system and not a per-server preflight test. A candidate is tested after it becomes active; if it fails, the monitor can move on to another imported distinct candidate.
-- The implementation cannot test profiles that have not actually been imported. The nine catalog labels are not nine received credentials. The complete raw source JSON for all nine profiles is still not available in the repository/archive; eight profiles have been supplied in the current conversation and must be imported locally on the device.
+- The implementation cannot test profiles that have not actually been imported. The nine catalog labels are not nine received credentials. The complete raw source JSON for all nine profiles is still not available in the repository/archive; nine profiles have been supplied in the current conversation and must be imported locally on the device.
 - HTTPS probe availability can vary by network policy. A failure means both configured probe URLs failed through the tunnel; it does not identify whether the proxy server, DNS, route, or probe host caused the failure.
 - Device testing remains mandatory for all nine actual profiles, UDP, DNS, Wi-Fi/mobile handover, and external-VPN conflict. No live server handshake or successful failover is claimed until these tests are performed on Android.
 
@@ -336,3 +336,10 @@ A complete user-supplied JSON for catalog identity `de_lte_4` was inspected. Its
 ## Newly supplied AVS profile — Japan (2026-12-20)
 
 A complete user-supplied JSON matching catalog identity `japan` was inspected. Compatibility shape: VLESS over TCP with REALITY and Vision flow. The configuration contains a `main` and `backup` outbound plus a `failover` balancer and burst observatory. The main and backup entries use the same server endpoint and credentials, so they do not provide independent server redundancy; the backup additionally carries a TCP TLS ClientHello fragmentation finalmask. The JSON is structurally recognizable as the Japan catalog profile, but balancer/observatory behavior and real connectivity have not been device-tested. No credentials or endpoint values are copied into source control.
+
+
+## Newly supplied AVS profile — Netherlands (2026-12-20)
+
+A complete user-supplied JSON matching catalog identity `nl_star` was inspected. Compatibility shape: VLESS over TCP with REALITY and Vision flow. It defines `main`, `reserve`, and `backup` outbounds, a `failover` balancer, and a burst observatory. Main and reserve share the same endpoint and credentials, so reserve is not an independent server; backup uses a distinct endpoint and credentials. Reserve includes the TCP TLS ClientHello fragmentation finalmask. The JSON is structurally compatible with the catalog's VLESS/TCP/REALITY expectation, but the balancer/fallback/observatory configuration has not been validated in a live Android tunnel. No credentials, endpoint values, public keys, short IDs, or full JSON are copied into source control.
+
+All nine expected profile payloads have now been received in the conversation. They are not automatically installed on the user's device: each must be imported through Snichat's secure local import flow, where the profile JSON is encrypted using Android Keystore-backed storage. Actual server handshakes, profile switching, and fallback behavior remain unverified until device testing.
