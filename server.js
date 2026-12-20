@@ -2,7 +2,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),webpush=require
 const DB=process.env.DATA||'data.json',UP=process.env.UPSTASH_URL,UT=process.env.UPSTASH_TOKEN;
 // PHOTO_STORAGE_V1: private Supabase Storage; the secret key stays on this server.
 const SB=String(process.env.SUPABASE_URL||'').replace(/\/$/,''),SBK=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY,PHOTO_BUCKET='chat-photos',AUDIO_BUCKET='chat-photos';
-let db={users:{},subs:{},inbox:{},presence:{},photos:{},videos:{}},timer=null,dirty=false,flushing=null,vapidKeys=null;
+let db={users:{},subs:{},inbox:{},presence:{},photos:{},videos:{}},timer=null,dirty=false,flushing=null,vapidKeys=null,ready=false;
 const rate=new Map();
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
 const passwordHash=(p,s)=>new Promise((resolve,reject)=>crypto.scrypt(p,s,64,(e,k)=>e?reject(e):resolve(k.toString('hex'))));
@@ -70,7 +70,7 @@ async function boot(){
   vapidKeys=(process.env.VAPID_PUBLIC&&process.env.VAPID_PRIVATE)?{publicKey:process.env.VAPID_PUBLIC,privateKey:process.env.VAPID_PRIVATE}:((db.vapid&&db.vapid.publicKey&&db.vapid.privateKey)?{publicKey:db.vapid.publicKey,privateKey:db.vapid.privateKey}:webpush.generateVAPIDKeys());
   db.vapid={publicKey:vapidKeys.publicKey};
   webpush.setVapidDetails(process.env.CONTACT||'mailto:admin@example.com',vapidKeys.publicKey,vapidKeys.privateKey);
-  await flush();if(SB&&SBK){await cleanupPhotos().catch(e=>console.log('photo cleanup at boot:',e.message));await cleanupAudios().catch(e=>console.log('audio cleanup at boot:',e.message));await cleanupVideos().catch(e=>console.log('video cleanup at boot:',e.message));setInterval(()=>{cleanupPhotos().catch(e=>console.log('photo cleanup:',e.message));cleanupAudios().catch(e=>console.log('audio cleanup:',e.message));cleanupVideos().catch(e=>console.log('video cleanup:',e.message))},30*60*1000)}server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>console.log('listening on '+(process.env.PORT||10000)));
+  await flush();if(SB&&SBK){await cleanupPhotos().catch(e=>console.log('photo cleanup at boot:',e.message));await cleanupAudios().catch(e=>console.log('audio cleanup at boot:',e.message));await cleanupVideos().catch(e=>console.log('video cleanup at boot:',e.message));setInterval(()=>{cleanupPhotos().catch(e=>console.log('photo cleanup:',e.message));cleanupAudios().catch(e=>console.log('audio cleanup:',e.message));cleanupVideos().catch(e=>console.log('video cleanup:',e.message))},30*60*1000)}server.listen(Number(process.env.PORT)||10000,'0.0.0.0',()=>{ready=true;console.log('listening on '+(process.env.PORT||10000))});
 }
 
 const zlib=require('zlib');
@@ -146,7 +146,7 @@ async function pushTo(to,m){
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(self), geolocation=()');
   const u=new URL(req.url,'http://x');
-  const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
+  if(req.method==='GET'&&u.pathname==='/__snichat_health'){const ok=ready&&!!(UP&&UT);res.writeHead(ok?200:503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok,service:'snichat-api',ready,storageConfigured:!!(SB&&SBK),databaseConfigured:!!(UP&&UT),sse:true,uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString()}));return}\n  const im=/^\/icon-(192|512)\.png$/.exec(u.pathname);
   if(req.method==='GET'&&im){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public,max-age=86400'});res.end(icon(+im[1]));return}
   if(req.method==='GET'&&u.pathname==='/vapid'){res.end(vapidKeys.publicKey);return}
   if(req.method==='GET'&&u.pathname==='/stream'){
