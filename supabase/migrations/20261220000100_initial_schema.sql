@@ -83,12 +83,12 @@ as $$ select exists(select 1 from public.chat_members cm where cm.chat_id=target
 create or replace function public.is_chat_creator(target_chat uuid)
 returns boolean language sql stable security definer
 set search_path = public
-as $ select exists(select 1 from public.chats c where c.id=target_chat and c.created_by=auth.uid()) $;
+as $$ select exists(select 1 from public.chats c where c.id=target_chat and c.created_by=auth.uid()) $;
 
 create or replace function public.is_chat_admin(target_chat uuid)
 returns boolean language sql stable security definer
 set search_path = public
-as $ select exists(select 1 from public.chat_members cm where cm.chat_id=target_chat and cm.user_id=auth.uid() and cm.role in ('owner','admin')) $;
+as $$ select exists(select 1 from public.chat_members cm where cm.chat_id=target_chat and cm.user_id=auth.uid() and cm.role in ('owner','admin')) $;
 
 create or replace function public.is_blocked_in_chat(target_chat uuid, sender uuid)
 returns boolean language sql stable security definer
