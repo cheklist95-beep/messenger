@@ -88,6 +88,7 @@
 - `supabase/functions/sync-inbox/index.ts` — staging endpoint для получения очереди входящих сообщений с проверкой legacy-токена.
 - `supabase/functions/chat-actions/index.ts` — staging endpoint для подтверждения доставки и редактирования/удаления собственных текстовых сообщений.
 - `supabase/functions/contacts-profile/index.ts` — staging endpoint для поиска контактов, блокировок и чтения/обновления профиля.
+- `supabase/functions/group-actions/index.ts` — staging endpoint для создания, просмотра, изменения состава, переименования, выхода и удаления групп.
 - CI выполняет `deno check` для Edge Functions; это статическая проверка, не интеграционный тест с Supabase.
 - `.github/workflows/supabase-migration-check.yml` — базовая проверка синтаксиса импортёра и наличия миграционных файлов.
 
