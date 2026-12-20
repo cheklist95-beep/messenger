@@ -730,6 +730,12 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPermissionRequest(PermissionRequest request) {
+                Uri origin = request.getOrigin();
+                if (origin == null || !"https".equalsIgnoreCase(origin.getScheme())
+                        || !"messenger-ovzp.onrender.com".equalsIgnoreCase(origin.getHost())) {
+                    request.deny();
+                    return;
+                }
                 runOnUiThread(() -> {
                     boolean needsAudio = false;
                     boolean needsVideo = false;
