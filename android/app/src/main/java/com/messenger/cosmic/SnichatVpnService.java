@@ -22,6 +22,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.Socket;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -354,6 +355,7 @@ public final class SnichatVpnService extends VpnService {
                     Set<String> candidateEndpoints = endpointSet(candidateJson);
                     if (candidateEndpoints.isEmpty() || candidateEndpoints.equals(currentEndpoints)
                             || currentEndpoints.containsAll(candidateEndpoints)) continue;
+                    if (!hasReachableEndpoint(candidateEndpoints)) continue;
                     nextId = candidate.id;
                     nextLabel = candidate.label;
                     break;
@@ -405,6 +407,51 @@ public final class SnichatVpnService extends VpnService {
             }
         }
         return endpoints;
+    }
+
+    /**
+     * Checks candidate TCP endpoints over the underlying physical network before
+     * replacing a working tunnel. The socket is explicitly protected from this VPN.
+     * This is a reachability pre-check, not a full VLESS/REALITY authentication test.
+     */
+    private boolean hasReachableEndpoint(Set<String> endpoints) {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        Network physical = null;
+        for (Network network : cm.getAllNetworks()) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                physical = network;
+                break;
+            }
+        }
+        if (physical == null) return false;
+
+        for (String endpoint : endpoints) {
+            int separator = endpoint.lastIndexOf(':');
+            if (separator <= 0 || separator == endpoint.length() - 1) continue;
+            String host = endpoint.substring(0, separator);
+            int port;
+            try { port = Integer.parseInt(endpoint.substring(separator + 1)); }
+            catch (NumberFormatException ignored) { continue; }
+            if (port < 1 || port > 65535) continue;
+            try {
+                InetAddress[] addresses = physical.getAllByName(host);
+                for (InetAddress address : addresses) {
+                    try (Socket socket = new Socket()) {
+                        if (!protect(socket)) continue;
+                        socket.connect(new InetSocketAddress(address, port), 2500);
+                        return true;
+                    } catch (Exception ignored) {
+                        // Try the next address or candidate endpoint.
+                    }
+                }
+            } catch (Exception ignored) {
+                // DNS failure on the physical network means this endpoint is not healthy.
+            }
+        }
+        return false;
     }
 
     private boolean containsJsonString(JSONArray values, String expected) {
