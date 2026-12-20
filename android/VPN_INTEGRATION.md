@@ -194,7 +194,7 @@ The pinned Android Xray wrapper has now been built successfully in GitHub Action
 Native Android groundwork has been added on this branch:
 - `SnichatVpnService` is registered as an Android `VpnService` with a foreground notification.
 - It creates an Android TUN interface with an allowlist for only `com.messenger.cosmic`.
-- It validates that the supplied Xray config contains a TUN inbound, injects the physical network interface name as `autoOutboundsInterface` and into each outbound's `sockopt.interface` to keep Xray's own upstream sockets outside the tunnel, and passes the TUN file descriptor to Xray.
+- It converts AVS desktop exports by replacing their local SOCKS/HTTP inbounds with one Android TUN inbound, rewrites routing rules that referenced the removed inbound tags, injects the physical network interface as `autoOutboundsInterface` and into each outbound's `sockopt.interface`, and passes the Android TUN file descriptor to Xray.
 - It refuses to start if another VPN is already active.
 - `SnichatVpnLauncher` provides native-only consent and start/stop entry points. Profile JSON is deliberately not exposed through the WebView JavaScript bridge.
 - The app minimum SDK has been raised from 23 to 24 to match the AAR.
@@ -205,7 +205,7 @@ The APK workflow now builds the pinned AAR and links it before compiling the app
 
 1. A protected AVS profile delivery/bootstrap mechanism must be implemented. The current backend has not been proven reachable from the target Russian mobile network without VPN. No subscription URL or profile credential may be embedded in the APK.
 2. Confirm permission from AVS to distribute/use the supplied credentials for Snichat users. The user-provided credentials must be treated as exposed and rotated before production use.
-3. Run the APK build and fix all compile/manifest errors. Then test first-run Android VPN consent, TUN startup, app-only routing, DNS, IPv4/IPv6, UDP, network changes, and stop/restart on a real device.
+3. Wire the native Android consent/start flow to a protected profile provider. Run the APK build and fix all compile/manifest errors. Then test first-run Android VPN consent, AVS profile conversion, TUN startup, app-only routing, DNS, IPv4/IPv6, UDP, network changes, and stop/restart on a real device.
 4. Add independent node health checks and failover only after real connection/handshake measurements from the target mobile network. Do not count the duplicate Japan main/backup as two nodes.
 5. Audit and ship required notices/source access for the wrapper's LGPL-3.0 license and the pinned Xray-core MPL-2.0 license, including transitive Go module licenses.
 
@@ -215,3 +215,8 @@ Do not distribute this branch as a production APK or merge it into `main` until 
 ### Reproducible engine build checkpoint
 
 Added `.github/workflows/build-xray-android-aar.yml`. It checks out the wrapper at the pinned commit, installs the Go version and gomobile revision declared by its module, builds the Android AAR for API 24+, and uploads the AAR as a short-lived CI artifact. This is an engine-build checkpoint only: the AAR is not yet linked into Snichat and does not create a working tunnel.
+
+
+### AVS desktop-export conversion checkpoint
+
+The Android service now transforms the supplied desktop-style profile shape at runtime: it replaces SOCKS/HTTP inbounds with a single `protocol: tun` inbound, and rewrites routing-rule inbound tags that pointed at the removed listeners. It keeps the existing outbounds, DNS, routing policy, VLESS/REALITY/Vision, Trojan/TLS, and `finalmask` fields intact. This removes the earlier hard requirement that an AVS export already contain a TUN inbound. The conversion is code-complete but not yet runtime-validated against every supplied export; a successful Gradle build and a real-device handshake test remain mandatory.
