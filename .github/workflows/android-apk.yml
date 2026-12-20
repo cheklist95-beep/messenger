@@ -7,6 +7,10 @@ on:
       - 'android/**'
       - '.github/workflows/android-apk.yml'
 
+concurrency:
+  group: snichat-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
