@@ -277,6 +277,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int startupCheckGeneration = 0;
+
+    // WebView may report onPageFinished before the app's inline JavaScript has
+    // completed its first render. Poll briefly instead of showing a false error.
+    private void verifyAppStartup(final int generation, final int attempt) {
+        if (webView == null || isFinishing() || showingErrorPage || generation != startupCheckGeneration) return;
+        webView.evaluateJavascript(
+                "(function(){var a=document.getElementById('app');return !!(document.readyState==='complete'&&document.body&&a&&(a.children.length>0||a.textContent.trim().length>0));})()",
+                value -> {
+                    if (webView == null || isFinishing() || generation != startupCheckGeneration || showingErrorPage) return;
+                    if ("true".equals(value)) {
+                        cancelConnectionRetry();
+                        connectionRetryCount = 0;
+                        if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+                        refreshFcmToken();
+                    } else if (attempt < 12) {
+                        connectionHandler.postDelayed(() -> verifyAppStartup(generation, attempt + 1), 1000L);
+                    } else {
+                        showConnectionError("Страница загружена, но интерфейс не появился за 12 секунд.\nWebView URL: " +
+                                (webView.getUrl() == null ? "unknown" : webView.getUrl()) +
+                                "\nПроверьте текст диагностики JavaScript на экране.");
+                    }
+                });
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -356,7 +381,10 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
-                if (!showingErrorPage && url != null && url.startsWith(APP_URL)) startPageLoadWatchdog();
+                if (!showingErrorPage && url != null && url.startsWith(APP_URL)) {
+                    startupCheckGeneration++;
+                    startPageLoadWatchdog();
+                }
             }
 
             @Override
@@ -404,19 +432,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (!showingErrorPage && url != null && url.startsWith(APP_URL)) {
-                    if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
-                    pageLoadWatchdog = null;
-                    view.evaluateJavascript("(function(){var a=document.getElementById('app');return !!(document.body&&a&&(a.children.length>0||a.textContent.trim().length>0));})()", value -> {
-                        if (webView == null || isFinishing()) return;
-                        if ("true".equals(value)) {
-                            cancelConnectionRetry();
-                            connectionRetryCount = 0;
-                            if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
-                            refreshFcmToken();
-                        } else {
-                            showConnectionError("Главная страница получена, но приложение не сформировало интерфейс. Возможна ошибка JavaScript или загрузки ресурсов.");
-                        }
-                    });
+                    verifyAppStartup(startupCheckGeneration, 0);
                 }
             }
             @Override
