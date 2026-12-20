@@ -132,6 +132,14 @@ public class MainActivity extends Activity {
      */
     private void bootstrapVpnProfileAsync() {
         new Thread(() -> {
+            SnichatAvsProfileCatalog.Entry cachedEntry = SnichatAvsProfileCatalog.find("de_lte_2");
+            android.content.SharedPreferences bootstrapPrefs =
+                    getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+            long lastBootstrapAt = bootstrapPrefs.getLong("vpn_profile_bootstrap_at", 0L);
+            if (cachedEntry != null && SnichatVpnLauncher.hasStoredProfile(this, cachedEntry.label)
+                    && System.currentTimeMillis() - lastBootstrapAt < 24L * 60L * 60L * 1000L) {
+                return;
+            }
             for (int attempt = 1; attempt <= 6; attempt++) {
                 HttpURLConnection connection = null;
                 try {
@@ -174,14 +182,15 @@ public class MainActivity extends Activity {
                             SnichatAvsProfileCatalog.validate("de_lte_2", profileJson);
                             SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find("de_lte_2");
                             if (entry == null) throw new IllegalStateException("VPN profile catalog entry missing");
-                            if (!SnichatVpnLauncher.hasStoredProfile(this, entry.label)) {
-                                SnichatVpnProfileStore.save(this, entry.label, profileJson);
-                            }
+                            SnichatVpnProfileStore.save(this, entry.label, profileJson);
                             android.content.SharedPreferences prefs =
                                     getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+                            android.content.SharedPreferences.Editor edit = prefs.edit()
+                                    .putLong("vpn_profile_bootstrap_at", System.currentTimeMillis());
                             if (prefs.getString("last_profile_id", "").isEmpty()) {
-                                prefs.edit().putString("last_profile_id", "de_lte_2").apply();
+                                edit.putString("last_profile_id", "de_lte_2");
                             }
+                            edit.apply();
                             Log.i("Snichat", "VPN bootstrap profile stored in Android Keystore");
                             return;
                         }
