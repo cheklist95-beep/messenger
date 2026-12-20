@@ -350,6 +350,33 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
 <div id="app"></div>
 
 <script>
+(function(){
+  var shown=false;
+  function report(title,detail){
+    if(shown)return;
+    shown=true;
+    var root=document.getElementById('app')||document.body;
+    var panel=document.createElement('div');
+    panel.style.cssText='position:fixed;inset:0;z-index:2147483647;overflow:auto;padding:22px 16px;background:#080d20;color:#fff;font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere';
+    var h=document.createElement('h2');h.textContent='SNICHAT — ДИАГНОСТИКА ЗАПУСКА';h.style.cssText='color:#ff8585;font-size:20px;margin:0 0 14px';
+    var p=document.createElement('pre');p.textContent=title+'\\n'+String(detail||'Причина не определена').slice(0,4000);p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;background:#151d30;padding:14px;border-radius:12px;color:#e5eaff';
+    var b=document.createElement('button');b.textContent='Перезагрузить';b.style.cssText='padding:14px 18px;border:0;border-radius:12px;background:#657cff;color:white;font-weight:700';b.onclick=function(){location.reload()};
+    panel.append(h,p,b);root.appendChild(panel);
+  }
+  window.addEventListener('error',function(e){
+    if(e&&e.target&&e.target!==window)return;
+    report('Ошибка выполнения JavaScript',(e&&e.message||'Ошибка скрипта')+'\\n'+(e&&e.filename||'')+':'+(e&&e.lineno||0)+':'+(e&&e.colno||0));
+  });
+  window.addEventListener('unhandledrejection',function(e){
+    var r=e&&e.reason;report('Ошибка Promise',r&&(r.stack||r.message)||String(r||'Причина не указана'));
+  });
+  window.setTimeout(function(){
+    var root=document.getElementById('app');
+    if(root&&!root.children.length)report('Интерфейс не запустился за 10 секунд','HTML получен, но основной скрипт не создал экран. Это может быть ошибка JavaScript или остановка выполнения.');
+  },10000);
+})();
+</script>
+<script>
 const app=document.getElementById('app');
 let me='',myName='',peer=null,st={contacts:{},msgs:{},read:{},blocked:{}},conns={},connecting={},view={t:'home'},status='подключение...',replying=null;
 const digits=s=>String(s||'').replace(/\D/g,'');
@@ -1140,14 +1167,56 @@ function fillChat(){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!es||es.readyState===2)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
 function showSessionRetry(message){app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub',message),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)}
+// Диагностика ошибок запуска: выводим причину вместо пустого/синего экрана.
+(function(){
+  let shown=false;
+  function showRuntimeError(kind,detail){
+    if(shown)return;
+    shown=true;
+    const root=document.getElementById('app');
+    if(!root)return;
+    const box=document.createElement('div');
+    box.style.cssText='position:fixed;inset:0;z-index:2147483647;overflow:auto;padding:24px 18px;background:#080d20;color:#fff;font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere';
+    const title=document.createElement('h2');
+    title.textContent='SNICHAT — ОШИБКА JAVASCRIPT';
+    title.style.cssText='font-size:20px;color:#ff8585;margin:0 0 16px';
+    const message=document.createElement('pre');
+    message.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;color:#e5eaff;background:#151d30;padding:14px;border-radius:12px;font:13px/1.5 monospace';
+    message.textContent=String(kind)+'\n'+String(detail||'Причина не указана').slice(0,3500);
+    const note=document.createElement('p');
+    note.textContent='Этот текст предназначен для диагностики. Перезапустите приложение после фикса.';
+    const retry=document.createElement('button');
+    retry.textContent='Перезапустить Snichat';
+    retry.style.cssText='padding:14px 18px;border:0;border-radius:12px;background:#657cff;color:white;font-weight:700;font-size:15px';
+    retry.onclick=()=>location.reload();
+    box.append(title,message,note,retry);
+    root.appendChild(box);
+  }
+  window.addEventListener('error',function(e){
+    const target=e&&e.target;
+    if(target&&target!==window){
+      const src=target.src||target.href||target.tagName||'ресурс';
+      showRuntimeError('Ошибка загрузки ресурса',src);
+      return;
+    }
+    showRuntimeError('JavaScript error',(e&&e.message||'Неизвестная ошибка')+'\n'+(e&&e.filename||'')+':'+(e&&e.lineno||0)+':'+(e&&e.colno||0)+'\n'+(e&&e.error&&e.error.stack||''));
+  },true);
+  window.addEventListener('unhandledrejection',function(e){
+    const r=e&&e.reason;
+    showRuntimeError('Необработанная ошибка Promise',r&&(r.stack||r.message)||String(r||'Причина не указана'));
+  });
+})();
 applyTheme();
-// Автовход только на этом устройстве: используется сохранённый локально токен сессии.
-// На другом устройстве токена нет, поэтому потребуется номер и пароль.
+// Автовход: сразу показываем экран, чтобы медленный сервер не оставлял пустую страницу.
+// Проверка сохранённой сессии ограничена по времени; токен при сетевой ошибке не удаляется.
 (function(){const x=ls('me'),n=ls('nm'),saved=ls('tok');if(x&&n&&saved&&ls('auto')==='1'){
-  fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,tok:saved})})
+  showSessionRetry('Проверяем сохранённый вход…');
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),12000);
+  fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,tok:saved}),signal:controller.signal})
     .then(async r=>{if(r.ok){enter(x,n);return}let d={};try{d=await r.json()}catch(_){}if(r.status===403&&d.error==='Сессия недействительна'){ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');return}showSessionRetry('Сервер временно не подтвердил вход. Сохранённая сессия не удалена.');})
-    .catch(()=>showSessionRetry('Нет связи с сервером. Сохранённый вход не удалён.'));
-
+    .catch(()=>showSessionRetry('Нет ответа от сервера за 12 секунд. Сохранённый вход не удалён. Проверьте сеть и повторите попытку.'))
+    .finally(()=>clearTimeout(timeout));
 }else login()})();
 </script>
 </body>

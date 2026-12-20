@@ -22,6 +22,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -42,16 +44,60 @@ import android.webkit.WebViewClient;
 import android.webkit.URLUtil;
 import android.widget.EditText;
 import android.widget.Toast;
+import android.widget.TextView;
+import android.widget.FrameLayout;
+import android.view.Gravity;
+import android.graphics.Color;
 
 public class MainActivity extends Activity {
-    private static final String APP_URL = "https://messenger-ovzp.onrender.com/";
+    // Mobile-network test endpoint: Cloudflare Worker forwards to the existing backend.
+    private static final String APP_URL = "https://snichat.cheklist95.workers.dev/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
 
     private WebView webView;
+    private TextView nativeDiagnosticOverlay;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
+    private final Handler connectionHandler = new Handler(Looper.getMainLooper());
+    private int connectionRetryCount = 0;
+    private boolean connectionRetryScheduled = false;
+    private Runnable pageLoadWatchdog;
+    private static final int MAX_CONNECTION_RETRIES = 5;
+    private static final long[] CONNECTION_RETRY_DELAYS_MS = {1000L, 2000L, 4000L, 8000L, 15000L};
+
+    private void cancelConnectionRetry() {
+        connectionHandler.removeCallbacksAndMessages(null);
+        connectionRetryScheduled = false;
+        pageLoadWatchdog = null;
+    }
+
+    private void startPageLoadWatchdog() {
+        if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
+        pageLoadWatchdog = () -> {
+            if (webView != null && !isFinishing()) {
+                showConnectionError("Сервер ответил, но интерфейс Snichat не запустился. Проверьте доступность ресурсов приложения и повторите загрузку.");
+            }
+        };
+        connectionHandler.postDelayed(pageLoadWatchdog, 25000L);
+    }
+
+    private void scheduleConnectionRetry(String details) {
+        if (isFinishing() || webView == null || connectionRetryScheduled) return;
+        if (connectionRetryCount >= MAX_CONNECTION_RETRIES) {
+            showConnectionError(details);
+            return;
+        }
+        final int attempt = connectionRetryCount++;
+        final long delay = CONNECTION_RETRY_DELAYS_MS[attempt];
+        connectionRetryScheduled = true;
+        connectionHandler.postDelayed(() -> {
+            connectionRetryScheduled = false;
+            if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
+        }, delay);
+    }
+
 
     private class NativePushBridge {
         @JavascriptInterface public void requestContacts() {
@@ -68,6 +114,8 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void retryConnection() {
             runOnUiThread(() -> {
+                cancelConnectionRetry();
+                connectionRetryCount = 0;
                 if (webView != null) webView.loadUrl(APP_URL);
             });
         }
@@ -206,7 +254,12 @@ public class MainActivity extends Activity {
                 "<p style='font-size:12px;color:#7785a8'>" + safeDetails + "</p>" +
                 "<button onclick='SnichatNativePush.retryConnection()' style='margin-top:16px;border:0;border-radius:12px;padding:14px 28px;background:#4f7cff;color:white;font-size:16px;font-weight:bold'>Повторить</button>" +
                 "</main></body></html>";
-        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+        webView.loadDataWithBaseURL(APP_URL, html, "text/html", "UTF-8", null);
+        if (nativeDiagnosticOverlay != null) {
+            nativeDiagnosticOverlay.setText("SNICHAT — ОШИБКА ЗАПУСКА\n\n" + safeDetails + "\n\nНажмите здесь, чтобы повторить загрузку.");
+            nativeDiagnosticOverlay.setVisibility(android.view.View.VISIBLE);
+            nativeDiagnosticOverlay.bringToFront();
+        }
     }
 
     @Override
@@ -214,9 +267,29 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         ensureNotificationChannel();
 
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF080D20);
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF080D20);
-        setContentView(webView);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        nativeDiagnosticOverlay = new TextView(this);
+        nativeDiagnosticOverlay.setTextColor(Color.WHITE);
+        nativeDiagnosticOverlay.setTextSize(16);
+        nativeDiagnosticOverlay.setGravity(Gravity.CENTER);
+        nativeDiagnosticOverlay.setPadding(28, 28, 28, 28);
+        nativeDiagnosticOverlay.setBackgroundColor(0xFF101A35);
+        nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+        nativeDiagnosticOverlay.setOnClickListener(v -> {
+            nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+            cancelConnectionRetry();
+            connectionRetryCount = 0;
+            startPageLoadWatchdog();
+            webView.loadUrl(APP_URL);
+        });
+        root.addView(nativeDiagnosticOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 703);
@@ -264,11 +337,17 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (url != null && url.startsWith(APP_URL)) startPageLoadWatchdog();
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request.isForMainFrame()) {
                     String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
-                    showConnectionError(description);
+                    scheduleConnectionRetry(description);
                 }
             }
 
@@ -276,7 +355,7 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
                 if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
-                    showConnectionError(description);
+                    scheduleConnectionRetry(description);
                 }
             }
 
@@ -284,25 +363,46 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request.isForMainFrame()) {
-                    showConnectionError("Ошибка сервера: HTTP " + response.getStatusCode());
+                    int status = response.getStatusCode();
+                    if (status >= 500 || status == 408 || status == 429) {
+                        scheduleConnectionRetry("Сервер временно недоступен: HTTP " + status);
+                    } else {
+                        cancelConnectionRetry();
+                        showConnectionError("Ошибка сервера: HTTP " + status);
+                    }
                 }
             }
 
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+                cancelConnectionRetry();
                 showConnectionError("Не удалось проверить защищённое соединение.");
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url != null && url.startsWith(APP_URL)) refreshFcmToken();
+                if (url != null && url.startsWith(APP_URL)) {
+                    if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
+                    pageLoadWatchdog = null;
+                    view.evaluateJavascript("(function(){var a=document.getElementById('app');return !!(document.body&&a&&(a.children.length>0||a.textContent.trim().length>0));})()", value -> {
+                        if (webView == null || isFinishing()) return;
+                        if ("true".equals(value)) {
+                            cancelConnectionRetry();
+                            connectionRetryCount = 0;
+                            if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+                            refreshFcmToken();
+                        } else {
+                            showConnectionError("Главная страница получена, но приложение не сформировало интерфейс. Возможна ошибка JavaScript или загрузки ресурсов.");
+                        }
+                    });
+                }
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("messenger-ovzp.onrender.com".equalsIgnoreCase(uri.getHost())) return false;
+                if ("snichat.cheklist95.workers.dev".equalsIgnoreCase(uri.getHost())) return false;
                 if ("https".equalsIgnoreCase(uri.getScheme()) || "mailto".equalsIgnoreCase(uri.getScheme())) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
                     return true;
@@ -394,6 +494,8 @@ public class MainActivity extends Activity {
         // Always reload the app URL when Android recreates the Activity.
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
+        connectionRetryCount = 0;
+        startPageLoadWatchdog();
         webView.loadUrl(APP_URL);
     }
 
@@ -439,6 +541,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
+        cancelConnectionRetry();
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();

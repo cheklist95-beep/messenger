@@ -1,10 +1,11 @@
-name: Build Android APK
+name: Build Android APK # edge gateway test build
 
 on:
   workflow_dispatch:
   push:
     paths:
       - 'android/**'
+      - 'index.html'
       - '.github/workflows/android-apk.yml'
 
 jobs:
