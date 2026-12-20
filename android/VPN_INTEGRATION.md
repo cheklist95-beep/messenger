@@ -231,9 +231,9 @@ The Android service now transforms the supplied desktop-style profile shape at r
 - The six raw export payloads are not present in the repository or currently accessible file attachments. Therefore the six-profile import path is implemented, but the actual six credentials have not yet been loaded into the vault and no VPN connection/failover is claimed.
 - Japan main/backup remains one endpoint identity; it is not counted as two independent servers.
 
-## Superseding inventory update — nine exports received (2026-12-20)
+## Superseding catalog — nine requested AVS profile identities (2026-12-20)
 
-The earlier six-profile catalog above is obsolete. The user subsequently supplied nine complete Xray JSON exports in this conversation. The code catalog now reflects these nine identities; credentials and endpoints remain excluded from Git:
+The earlier six-profile catalog above is obsolete. The current Java catalog reflects nine profile identities requested for the Snichat VPN menu. Important: the accessible conversation archive does not currently contain all nine complete raw JSON payloads. One complete Germany LTE #2 JSON is confirmed; earlier notes describe some additional profiles, but their full source text could not be recovered for verification. The nine catalog labels are therefore an import target, not proof that nine credentials have been received, stored, or tested. Credentials and endpoints remain excluded from Git:
 
 | ID | Display label | Protocol | Transport/security |
 |---|---|---|---|
@@ -247,7 +247,7 @@ The earlier six-profile catalog above is obsolete. The user subsequently supplie
 | de_ws | Germany WS | Trojan | WebSocket + TLS |
 | de_xhttp | Germany XHTTP | VLESS | XHTTP + REALITY |
 
-The Java catalog and atomic encrypted batch-import validation now expect exactly these nine profiles. The encrypted store limit remains 12. The raw JSON values have not been copied into source control, APK resources, CI logs, or this document. The chat transcript is not itself a secure runtime configuration-delivery mechanism, so these credentials have not yet been imported into an installed app.
+The Java catalog and atomic encrypted batch-import validation expect exactly these nine profile identities. The encrypted store limit remains 12. No raw JSON values are copied into source control, APK resources, CI logs, or this document. The importer can accept the complete set from the device, but the missing source JSON must be recovered before all nine can be imported and tested. A chat transcript is not a secure runtime configuration-delivery mechanism.
 
 ### Compatibility checks still required
 
