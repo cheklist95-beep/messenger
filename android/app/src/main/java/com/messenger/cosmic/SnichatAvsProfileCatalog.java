@@ -97,6 +97,28 @@ public final class SnichatAvsProfileCatalog {
         }
     }
 
+    /** Identify a pasted desktop export by its non-secret remarks label. */
+    public static String identifyProfileId(String profileJson) throws Exception {
+        JSONObject root = new JSONObject(profileJson);
+        String remarks = root.optString("remarks", "").toLowerCase(java.util.Locale.ROOT);
+        if (remarks.contains("нидерланд")) return "nl_star";
+        if (remarks.contains("япони")) return "japan";
+        if (remarks.contains("германия") && remarks.contains("lte") && remarks.contains("№2")) return "de_lte_2";
+        if (remarks.contains("германия") && remarks.contains("lte") && remarks.contains("№4")) return "de_lte_4";
+        if (remarks.contains("польша") && remarks.contains("lte") && remarks.contains("№3")) return "pl_lte_3";
+        if ((remarks.contains("сша") || remarks.contains("сша")) && remarks.contains("lte") && remarks.contains("№1")) return "us_lte_1";
+        if (remarks.contains("германия") && remarks.contains("tls")) return "de_tls_tcp";
+        if (remarks.contains("германия") && remarks.contains("ws")) return "de_ws";
+        if (remarks.contains("германия") && remarks.contains("xhttp")) return "de_xhttp";
+        throw new IllegalArgumentException("Не удалось определить профиль по полю remarks");
+    }
+
+    public static String labelForId(String id) {
+        Entry entry = find(id);
+        if (entry == null) throw new IllegalArgumentException("Неизвестный AVS-профиль");
+        return entry.label;
+    }
+
     public static List<String> labels() {
         ArrayList<String> labels = new ArrayList<>();
         for (Entry entry : ENTRIES) labels.add(entry.label);
