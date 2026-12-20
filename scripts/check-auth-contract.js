@@ -17,8 +17,8 @@ has(html, /ls\(['"]tok['"],\s*data\.token\)/, 'Remember session token on this de
 has(html, /ls\(['"]auto['"],\s*['"]1['"]\)/, 'Enable automatic login after successful sign-in.');
 has(html, /fetch\(['"]\/auth\/verify['"]/, 'Verify saved session on app restart.');
 has(html, /if\(r\.ok\)\{enter\(x,n\);return\}/, 'Enter app automatically when saved session is valid.');
-has(html, /catch\(\)=>showSessionRetry/, 'Network failure must not clear the saved session.');
-has(server, /const validPhone=m=>\\/\\^\\\\d\\{7,15\\}\\$\\/\\.test/, 'Server must validate international phone digits.');
+has(html, /\.catch\(\(\)\s*=>showSessionRetry/, 'Network failure must not clear the saved session.');
+has(server, /const validPhone=m=>\/\^\\d\{7,15\}\$\/\.test/, 'Server must validate international phone digits.');
 has(server, /pw\.length<10\|\|pw\.length>128/, 'Server must enforce password length.');
 has(server, /if\(user&&typeof user!=='string'\)/, 'Server must reject duplicate account registration.');
 has(server, /passwordHash\(pw,salt\)/, 'Server must hash passwords using scrypt.');
