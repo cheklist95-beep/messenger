@@ -6,6 +6,7 @@ on:
       - 'scripts/**'
       - 'supabase/**'
       - 'index.html'
+      - 'snichat-config.js'
       - 'android/**'
       - 'deno.json'
       - '.github/workflows/supabase-migration-check.yml'
@@ -14,6 +15,9 @@ on:
     paths:
       - 'scripts/**'
       - 'supabase/**'
+      - 'index.html'
+      - 'snichat-config.js'
+      - 'android/**'
       - '.github/workflows/supabase-migration-check.yml'
   workflow_dispatch:
 permissions:
@@ -35,9 +39,11 @@ jobs:
         with:
           deno-version: v2.x
       - name: Check Edge Function TypeScript
-        run: deno check supabase/functions/health/index.ts supabase/functions/send-message/index.ts supabase/functions/sync-inbox/index.ts supabase/functions/chat-actions/index.ts supabase/functions/contacts-profile/index.ts supabase/functions/group-actions/index.ts supabase/functions/media-actions/index.ts supabase/functions/auth-actions/index.ts
+        run: deno check supabase/functions/health/index.ts supabase/functions/send-message/index.ts supabase/functions/sync-inbox/index.ts supabase/functions/chat-actions/index.ts supabase/functions/contacts-profile/index.ts supabase/functions/group-actions/index.ts supabase/functions/media-actions/index.ts supabase/functions/auth-actions/index.ts supabase/functions/push-actions/index.ts
       - name: Verify migration files exist
         run: |
           test -s supabase/migrations/0001_snichat_staging.sql
           test -s supabase/migrations/20261220000200_auth_atomicity.sql
+          test -s supabase/functions/push-actions/index.ts
+          test -s snichat-config.js
           test -s SUPABASE_MIGRATION.md
