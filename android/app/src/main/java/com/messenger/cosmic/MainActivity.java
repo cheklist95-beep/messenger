@@ -15,8 +15,17 @@ import android.content.ContentValues;
 import android.provider.MediaStore;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.Proxy;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.ServerSocket;
+import java.net.InetAddress;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 import android.provider.ContactsContract;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -26,6 +35,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Environment;
 import android.webkit.CookieManager;
+import androidx.webkit.ProxyConfig;
+import androidx.webkit.ProxyController;
+import androidx.webkit.WebViewFeature;
 import android.webkit.JavascriptInterface;
 import com.google.firebase.messaging.FirebaseMessaging;
 import android.webkit.DownloadListener;
@@ -61,6 +73,16 @@ public class MainActivity extends Activity {
     private TextView nativeDiagnosticOverlay;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
+    private volatile boolean activityDestroyed = false;
+    private static volatile int byedpiSocksPort = 0;
+    private volatile boolean byedpiStarted = false;
+    private volatile boolean byedpiEnabled = false;
+    private final AtomicInteger byedpiHttpProxyPort = new AtomicInteger(0);
+    private Socks5HttpProxyBridge byedpiBridge;
+    static { System.loadLibrary("snichat_byedpi"); }
+    private static native boolean startByeDpiNative(int port);
+    private static native void stopByeDpiNative();
+    private final Executor mainExecutor = command -> runOnUiThread(command);
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private int connectionRetryCount = 0;
     private boolean connectionRetryScheduled = false;
@@ -87,7 +109,10 @@ public class MainActivity extends Activity {
             long started = System.currentTimeMillis();
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) new URL(APP_URL).openConnection();
+                int proxyPort = activeHttpProxyPort();
+                connection = proxyPort > 0
+                        ? (HttpURLConnection) new URL(APP_URL).openConnection(new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", proxyPort)))
+                        : (HttpURLConnection) new URL(APP_URL).openConnection();
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(8000);
                 connection.setReadTimeout(8000);
@@ -159,17 +184,7 @@ public class MainActivity extends Activity {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
         @JavascriptInterface public void retryConnection() {
-            runOnUiThread(() -> {
-                cancelConnectionRetry();
-                connectionRetryCount = 0;
-                showingErrorPage = false;
-                if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
-                if (webView != null) {
-                    webView.stopLoading();
-                    webView.loadUrl(APP_URL);
-                    startPageLoadWatchdog();
-                }
-            });
+            runOnUiThread(() -> MainActivity.this.retryConnection());
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
             new Thread(() -> savePhotoToMediaStore(photoUrl, null, true), "snichat-photo-save").start();
@@ -201,7 +216,10 @@ public class MainActivity extends Activity {
             if (!"https".equalsIgnoreCase(parsed.getProtocol()) || !host.endsWith(".supabase.co")) {
                 throw new IllegalArgumentException("Недопустимый адрес фотографии");
             }
-            HttpURLConnection connection = (HttpURLConnection) parsed.openConnection();
+            int proxyPort = activeHttpProxyPort();
+            if (proxyPort <= 0) throw new IllegalStateException("Локальный сетевой модуль не готов");
+            HttpURLConnection connection = (HttpURLConnection) parsed.openConnection(
+                    new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", proxyPort)));
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(30000);
             connection.setInstanceFollowRedirects(true);
@@ -295,6 +313,172 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void downloadThroughActiveProxy(String downloadUrl, String userAgent, String cookies,
+                                        String contentDisposition, String mimeType) {
+        Uri destination = null;
+        HttpURLConnection connection = null;
+        try {
+            URL parsed = new URL(downloadUrl);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol())) throw new IllegalArgumentException("Only HTTPS downloads are allowed");
+            int port = activeHttpProxyPort();
+            if (port <= 0) throw new IllegalStateException("Локальный прокси недоступен");
+            connection = (HttpURLConnection) parsed.openConnection(
+                    new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", port)));
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(60000);
+            connection.setInstanceFollowRedirects(true);
+            if (cookies != null && !cookies.isEmpty()) connection.setRequestProperty("Cookie", cookies);
+            if (userAgent != null && !userAgent.isEmpty()) connection.setRequestProperty("User-Agent", userAgent);
+            connection.setRequestProperty("Accept", "*/*");
+            connection.connect();
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new Exception("HTTP " + status);
+            String actualMime = connection.getContentType();
+            if (actualMime == null || actualMime.isEmpty()) actualMime = mimeType;
+            if (actualMime == null || actualMime.isEmpty()) actualMime = "application/octet-stream";
+            String name = URLUtil.guessFileName(downloadUrl, contentDisposition, actualMime);
+            name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (name.trim().isEmpty()) name = "snichat_download";
+            try (InputStream in = connection.getInputStream()) {
+                byte[] buffer = new byte[32768];
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    values.put(MediaStore.Downloads.MIME_TYPE, actualMime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Snichat");
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    destination = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (destination == null) throw new Exception("Cannot create destination file");
+                    try (OutputStream out = getContentResolver().openOutputStream(destination)) {
+                        if (out == null) throw new Exception("Cannot open destination file");
+                        int count;
+                        while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                        out.flush();
+                    }
+                    ContentValues completed = new ContentValues();
+                    completed.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(destination, completed, null, null);
+                } else {
+                    File directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (directory == null || (!directory.exists() && !directory.mkdirs())) {
+                        throw new Exception("Cannot create app download directory");
+                    }
+                    File file = new File(directory, name);
+                    try (OutputStream out = new FileOutputStream(file)) {
+                        int count;
+                        while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                        out.flush();
+                    }
+                }
+            }
+            runOnUiThread(() -> Toast.makeText(this,
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? "Файл сохранён в Загрузки/Snichat"
+                            : "Файл сохранён в Android/data/Snichat/files/Download",
+                    Toast.LENGTH_LONG).show());
+        } catch (Exception e) {
+            if (destination != null) getContentResolver().delete(destination, null, null);
+            String reason = e.getMessage() == null ? "ошибка сети" : e.getMessage();
+            runOnUiThread(() -> Toast.makeText(this, "Не удалось скачать файл: " + reason, Toast.LENGTH_LONG).show());
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private int activeHttpProxyPort() {
+        if (byedpiEnabled) return byedpiHttpProxyPort.get();
+        return 0;
+    }
+
+    private void startByeDpi() {
+        if (webView == null || activityDestroyed) return;
+        showTunnelStatus("Запускаем локальный сетевой модуль…");
+        new Thread(() -> {
+            boolean started = false;
+            try {
+                int socksPort = byedpiSocksPort;
+                if (socksPort <= 0) {
+                    try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                        socksPort = probe.getLocalPort();
+                    }
+                    byedpiSocksPort = socksPort;
+                }
+                started = startByeDpiNative(socksPort);
+                if (!started) throw new IllegalStateException("Нативный модуль не запустился");
+                byedpiStarted = true;
+
+                boolean ready = false;
+                for (int attempt = 0; attempt < 40 && !activityDestroyed; attempt++) {
+                    try (Socket socket = new Socket()) {
+                        socket.connect(new InetSocketAddress("127.0.0.1", socksPort), 250);
+                        ready = true;
+                        break;
+                    } catch (Exception ignored) {
+                        Thread.sleep(250);
+                    }
+                }
+                if (!ready) throw new IllegalStateException("Локальный SOCKS5-прокси не открыл порт");
+
+                Socks5HttpProxyBridge bridge = new Socks5HttpProxyBridge(socksPort);
+                int httpPort = bridge.start();
+                byedpiBridge = bridge;
+                byedpiHttpProxyPort.set(httpPort);
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    throw new IllegalStateException("Android System WebView не поддерживает локальный прокси");
+                }
+
+                ProxyConfig proxy = new ProxyConfig.Builder()
+                        .addProxyRule("127.0.0.1:" + httpPort)
+                        .build();
+                ProxyController.getInstance().setProxyOverride(proxy, mainExecutor, () -> {
+                    if (activityDestroyed || webView == null) return;
+                    byedpiEnabled = true;
+                    webView.loadUrl(APP_URL);
+                });
+            } catch (Exception | UnsatisfiedLinkError e) {
+                if (byedpiBridge != null) {
+                    byedpiBridge.close();
+                    byedpiBridge = null;
+                }
+                byedpiHttpProxyPort.set(0);
+                byedpiEnabled = false;
+                if (started) {
+                    byedpiStarted = false;
+                    stopByeDpiNative();
+                }
+                byedpiSocksPort = 0;
+                Runnable showFailure = () -> runOnUiThread(() -> {
+                    if (activityDestroyed || webView == null) return;
+                    android.util.Log.e("SnichatByeDPI", "Local proxy startup failed", e);
+                    showConnectionError("Локальный сетевой модуль не запустился. Прямое подключение отключено. Нажмите «Повторить».");
+                });
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    ProxyController.getInstance().clearProxyOverride(mainExecutor, showFailure);
+                } else {
+                    showFailure.run();
+                }
+            }
+        }, "snichat-byedpi-start").start();
+    }
+
+    private void showTunnelStatus(String message) {
+        if (webView == null || activityDestroyed) return;
+        String safe = message == null ? "Подключение…" : message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        String html = "<!doctype html><html lang='ru'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<body style='margin:0;background:#080d20;color:#fff;font-family:Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center'>"
+                + "<main style='padding:28px;max-width:420px'><div style='font-size:42px;margin-bottom:18px'>🔐</div><h2>Запуск Snichat</h2><p style='color:#aab5d0;line-height:1.5'>" + safe + "</p></main></body></html>";
+        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
+    private void retryConnection() {
+        if (webView == null || activityDestroyed) return;
+        if (!byedpiEnabled || activeHttpProxyPort() <= 0) {
+            startByeDpi();
+        } else {
+            webView.loadUrl(APP_URL);
+        }
+    }
+
     private void showConnectionError(String details) {
         if (webView == null || isFinishing() || showingErrorPage) return;
         showingErrorPage = true;
@@ -366,9 +550,7 @@ public class MainActivity extends Activity {
             cancelConnectionRetry();
             connectionRetryCount = 0;
             showingErrorPage = false;
-            webView.stopLoading();
-            webView.loadUrl(APP_URL);
-            startPageLoadWatchdog();
+            retryConnection();
         });
         root.addView(nativeDiagnosticOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -401,18 +583,13 @@ public class MainActivity extends Activity {
                     Toast.makeText(this, "Разрешены только безопасные HTTPS-загрузки", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                DownloadManager.Request request = new DownloadManager.Request(uri);
-                request.setMimeType(mimeType);
                 String cookies = CookieManager.getInstance().getCookie(url);
-                if (cookies != null) request.addRequestHeader("Cookie", cookies);
-                if (userAgent != null) request.addRequestHeader("User-Agent", userAgent);
-                String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
-                request.setTitle(fileName);
-                request.setDescription("Загрузка из snichat");
-                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
-                ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
-                Toast.makeText(this, "Загрузка началась", Toast.LENGTH_SHORT).show();
+                if (activeHttpProxyPort() <= 0) {
+                    Toast.makeText(this, "Загрузка остановлена: сетевой модуль недоступен", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                new Thread(() -> downloadThroughActiveProxy(url, userAgent, cookies, contentDisposition, mimeType),
+                        "snichat-proxied-download").start();
             } catch (Exception e) {
                 Toast.makeText(this, "Не удалось скачать файл", Toast.LENGTH_SHORT).show();
             }
@@ -582,9 +759,7 @@ public class MainActivity extends Activity {
         // page's localStorage-based automatic session verification.
         connectionRetryCount = 0;
         lastNativeNetworkCheck = "Проверка сети выполняется...";
-        runNativeNetworkCheck();
-        startPageLoadWatchdog();
-        webView.loadUrl(APP_URL);
+        startByeDpi();
     }
 
     @Override
@@ -630,6 +805,18 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         cancelConnectionRetry();
+        activityDestroyed = true;
+        if (byedpiBridge != null) {
+            byedpiBridge.close();
+            byedpiBridge = null;
+        }
+        if (byedpiStarted && !isChangingConfigurations()) {
+            byedpiStarted = false;
+            new Thread(MainActivity::stopByeDpiNative, "snichat-byedpi-stop").start();
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            ProxyController.getInstance().clearProxyOverride(mainExecutor, () -> {});
+        }
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
