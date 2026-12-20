@@ -1,4 +1,5 @@
 // Public diagnostic only. Never return credentials or project secrets.
+// Staging deployment workflow passes --yes for non-interactive CI execution.
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
