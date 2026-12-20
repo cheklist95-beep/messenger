@@ -28,7 +28,7 @@ jobs:
           UPSTASH_URL: ${{ secrets.UPSTASH_URL }}
           UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
         run: |
@@ -49,7 +49,7 @@ jobs:
           UPSTASH_URL: ${{ secrets.UPSTASH_URL }}
           UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
         run: |
@@ -149,7 +149,7 @@ jobs:
           sudo systemctl enable --now snichat
           sudo systemctl reload nginx
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:10000/ -o /dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:10000/__snichat_health -o /dev/null; then break; fi
             sleep 2
           done
           curl -fsS http://127.0.0.1:10000/ -o /dev/null
@@ -165,7 +165,8 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 20); do
-            if curl --fail --silent --show-error "https://$ORACLE_DOMAIN/" -o /dev/null; then
+            if curl --fail --silent --show-error "https://$ORACLE_DOMAIN/__snichat_health" -o "$RUNNER_TEMP/snichat-health.json"
+            grep -q '"ok":true' "$RUNNER_TEMP/snichat-health.json"; then
               echo "HTTPS endpoint responds successfully."
               exit 0
             fi
