@@ -153,33 +153,75 @@ public final class SnichatVpnService extends VpnService {
 
     private String prepareTunConfig(String source, String physicalInterface) throws Exception {
         JSONObject root = new JSONObject(source);
-        JSONArray inbounds = root.optJSONArray("inbounds");
-        if (inbounds == null || inbounds.length() == 0) {
-            throw new IllegalArgumentException("В профиле отсутствует TUN inbound");
+
+        // AVS exports are desktop profiles with local SOCKS/HTTP listeners. Android
+        // must receive raw IP packets from VpnService, so replace those listeners with
+        // one Xray TUN inbound instead of requiring the provider to export a TUN profile.
+        JSONArray sourceInbounds = root.optJSONArray("inbounds");
+        if (sourceInbounds == null || sourceInbounds.length() == 0) {
+            throw new IllegalArgumentException("В профиле отсутствуют исходные inbounds");
+        }
+        java.util.HashSet<String> removedInboundTags = new java.util.HashSet<>();
+        for (int i = 0; i < sourceInbounds.length(); i++) {
+            JSONObject inbound = sourceInbounds.optJSONObject(i);
+            if (inbound != null) {
+                String tag = inbound.optString("tag", "");
+                if (!tag.isEmpty()) removedInboundTags.add(tag);
+            }
         }
 
-        boolean foundTun = false;
-        for (int i = 0; i < inbounds.length(); i++) {
-            JSONObject inbound = inbounds.optJSONObject(i);
-            if (inbound == null || !"tun".equalsIgnoreCase(inbound.optString("protocol"))) continue;
-            JSONObject settings = inbound.optJSONObject("settings");
-            if (settings == null) settings = new JSONObject();
-            settings.put("name", "snichat0");
-            settings.put("mtu", 1500);
-            settings.put("autoOutboundsInterface", physicalInterface);
-            inbound.put("settings", settings);
-            foundTun = true;
-        }
-        if (!foundTun) {
-            throw new IllegalArgumentException("Профиль не содержит поддерживаемый Xray TUN inbound");
-        }
-
-        // Bind every configured outbound to the physical network. Otherwise Xray's
-        // own proxy sockets could be captured by the app-scoped VPN and loop forever.
         JSONArray outbounds = root.optJSONArray("outbounds");
         if (outbounds == null || outbounds.length() == 0) {
             throw new IllegalArgumentException("В профиле отсутствуют Xray outbounds");
         }
+
+        final String tunTag = "snichat-tun";
+        JSONObject tunSettings = new JSONObject();
+        tunSettings.put("name", "snichat0");
+        tunSettings.put("mtu", 1500);
+        tunSettings.put("autoOutboundsInterface", physicalInterface);
+
+        JSONObject tunInbound = new JSONObject();
+        tunInbound.put("tag", tunTag);
+        tunInbound.put("port", 0);
+        tunInbound.put("protocol", "tun");
+        tunInbound.put("settings", tunSettings);
+        JSONArray androidInbounds = new JSONArray();
+        androidInbounds.put(tunInbound);
+        root.put("inbounds", androidInbounds);
+
+        // Rewrite rules that were scoped to the exported SOCKS/HTTP listeners so
+        // they now apply to packets arriving through Android's TUN interface.
+        JSONObject routing = root.optJSONObject("routing");
+        JSONArray rules = routing == null ? null : routing.optJSONArray("rules");
+        if (rules != null) {
+            for (int i = 0; i < rules.length(); i++) {
+                JSONObject rule = rules.optJSONObject(i);
+                if (rule == null) continue;
+                Object inboundTags = rule.opt("inboundTag");
+                if (inboundTags instanceof JSONArray) {
+                    JSONArray oldTags = (JSONArray) inboundTags;
+                    JSONArray newTags = new JSONArray();
+                    boolean changed = false;
+                    for (int j = 0; j < oldTags.length(); j++) {
+                        String tag = oldTags.optString(j, "");
+                        if (removedInboundTags.contains(tag)) {
+                            changed = true;
+                            if (!containsJsonString(newTags, tunTag)) newTags.put(tunTag);
+                        } else if (!tag.isEmpty() && !containsJsonString(newTags, tag)) {
+                            newTags.put(tag);
+                        }
+                    }
+                    if (changed) rule.put("inboundTag", newTags);
+                } else if (inboundTags instanceof String
+                        && removedInboundTags.contains((String) inboundTags)) {
+                    rule.put("inboundTag", new JSONArray().put(tunTag));
+                }
+            }
+        }
+
+        // Xray binds its own upstream sockets to the physical interface. This keeps
+        // proxy connections outside the VPN route and prevents a tunnel feedback loop.
         for (int i = 0; i < outbounds.length(); i++) {
             JSONObject outbound = outbounds.optJSONObject(i);
             if (outbound == null) continue;
@@ -194,6 +236,13 @@ public final class SnichatVpnService extends VpnService {
             stream.put("sockopt", sockopt);
         }
         return root.toString();
+    }
+
+    private boolean containsJsonString(JSONArray values, String expected) {
+        for (int i = 0; i < values.length(); i++) {
+            if (expected.equals(values.optString(i))) return true;
+        }
+        return false;
     }
 
     private final class AndroidProcessFinder implements ProcessFinder {
