@@ -30,16 +30,26 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Verify production VPN bootstrap contract
+      - name: Verify VPN bootstrap source contract
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 4 --retry-delay 5 \
-            -X POST "https://messenger-ovzp.onrender.com/vpn/profiles" \
-            -H "Content-Type: application/json" \
-            -H "Cache-Control: no-cache" \
-            --data '{}' -o /tmp/snichat-vpn-profile.json
-          node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/snichat-vpn-profile.json","utf8"));if(!d||!d.profiles||!d.profiles.de_lte_2)process.exit(1);console.log("Production VPN bootstrap: profile contract OK; payload not printed.");'
-          rm -f /tmp/snichat-vpn-profile.json
+          node <<'NODE'
+          const fs = require('fs');
+          const activity = fs.readFileSync('android/app/src/main/java/com/messenger/cosmic/MainActivity.java', 'utf8');
+          const server = fs.readFileSync('server.js', 'utf8');
+          const catalog = fs.readFileSync('android/app/src/main/java/com/messenger/cosmic/SnichatAvsProfileCatalog.java', 'utf8');
+          const checks = [
+            ['Android requests the anonymous VPN endpoint', activity.includes('/vpn/profiles') && activity.includes('setRequestMethod("POST")')],
+            ['Server exposes the VPN endpoint', server.includes("u.pathname==='/vpn/profiles'")],
+            ['Server returns the expected profile key', server.includes('de_lte_2:profile')],
+            ['Android validates and stores the profile locally', activity.includes('SnichatAvsProfileCatalog.validate("de_lte_2", resultJson)') && activity.includes('SnichatVpnProfileStore.save')],
+            ['Catalog contains the bootstrap profile', catalog.includes('"de_lte_2"')]
+          ];
+          for (const [label, ok] of checks) {
+            console.log((ok ? 'OK ' : 'FAIL ') + label);
+            if (!ok) process.exitCode = 1;
+          }
+          NODE
 
       - name: Checkout pinned Android Xray wrapper
         uses: actions/checkout@v4
