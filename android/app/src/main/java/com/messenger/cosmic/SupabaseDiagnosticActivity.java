@@ -38,7 +38,7 @@ public class SupabaseDiagnosticActivity extends Activity {
         {"Yandex Cloud API (API Gateway)", "https://serverless-apigateway.api.cloud.yandex.net/"},
         {"Yandex Cloud API (common)", "https://api.cloud.yandex.net/"},
         {"Yandex Container Registry API", "https://container-registry.api.cloud.yandex.net/"},
-        {"Yandex Cloud API (incorrect legacy test)", "https://api.yandexcloud.net/"}
+        {"Yandex Cloud API (incorrect legacy test)", "https://api.yandexcloud.net/"},
         {"RuStore website", "https://rustore.ru/"},
         {"RuStore Public API (new)", "https://public-api-m.rustore.ru/"},
         {"RuStore Push API (new)", "https://vkpns-dg.rustore.ru/"},
