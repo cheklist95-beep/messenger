@@ -50,7 +50,7 @@ To obtain the SSH host key entry, use `ssh-keyscan -H VM_PUBLIC_IP` only after i
 
 ## 4. Deploy
 
-After the VM and secrets are ready, say **«VM готова, секреты добавлены»**. A new commit to this branch will trigger the GitHub Actions deployment workflow. It installs Node.js, deploys the current `main` app code, configures systemd, Nginx and HTTPS, then checks the public endpoint.
+After the VM and secrets are ready, say **«VM готова, секреты добавлены»**. After the VM and all secrets are ready, I will add the dedicated `.deploy-oracle` trigger file to this branch. That single commit will start the GitHub Actions deployment workflow. The workflow is intentionally not triggered by its own setup commits. It installs Node.js, deploys the current `main` app code, configures systemd, Nginx and HTTPS, then checks the public endpoint.
 
 The workflow is deliberately isolated on `oracle-cloud-free-deploy`. It does not deploy to or modify Render and does not change the Android app URL. We will first test the new HTTPS hostname from the phone without VPN; only after that succeeds should a separate APK be built with the new URL.
 
