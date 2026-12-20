@@ -1,4 +1,4 @@
-// Staging push registration compatibility. Delivery is intentionally separate.
+// Staging push registration compatibility. Writes are atomic in PostgreSQL.
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
@@ -57,37 +57,29 @@ Deno.serve(async (request: Request) => {
     const me = String(b.me ?? "");
     const tok = String(b.tok ?? "");
     if (!await authenticate(me, tok)) return json({ error: "invalid_session" }, 403);
-    const action = String(b.action ?? "");
-    const rows = await db("snichat_push?select=web_subscription,fcm_tokens&phone=eq." + encodeURIComponent(me));
-    const current = Array.isArray(rows) && rows.length ? rows[0] : {};
-    let subscription = current.web_subscription ?? null;
-    let tokens = Array.isArray(current.fcm_tokens) ? current.fcm_tokens.filter((v: unknown) => typeof v === "string") : [];
 
+    const action = String(b.action ?? "");
+    let args: Record<string, unknown>;
     if (action === "fcm.register") {
       const token = String(b.token ?? "").trim();
       if (token.length < 20 || token.length > 4096) return json({ error: "invalid_push_token" }, 400);
-      tokens = [...tokens.filter((v: string) => v !== token), token].slice(-10);
+      args = { p_phone: me, p_action: action, p_fcm_token: token, p_web_subscription: null };
     } else if (action === "web.subscribe") {
       const sub = b.sub;
       if (!sub || typeof sub !== "object" || typeof sub.endpoint !== "string" ||
           !sub.endpoint.startsWith("https://") || sub.endpoint.length > 4096) {
         return json({ error: "invalid_subscription" }, 400);
       }
-      subscription = sub;
+      args = { p_phone: me, p_action: action, p_fcm_token: null, p_web_subscription: sub };
     } else {
       return json({ error: "unknown_action" }, 400);
     }
 
-    await db("snichat_push?on_conflict=phone", {
+    const saved = await db("rpc/snichat_push_register", {
       method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify({
-        phone: me,
-        web_subscription: subscription,
-        fcm_tokens: tokens,
-        updated_at: new Date().toISOString(),
-      }),
+      body: JSON.stringify(args),
     });
+    if (saved !== true) return json({ error: "push_registration_rejected" }, 400);
     return json({ ok: true });
   } catch (error) {
     console.error("push-actions:", error instanceof Error ? error.message : "unknown_error");
