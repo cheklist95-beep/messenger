@@ -87,7 +87,7 @@ Deno.serve(async (request: Request) => {
       const members = Array.isArray(group.members) ? group.members.map(String) : [];
       if (!members.includes(me)) return json({ error: "not_a_group_member" }, 403);
       recipients = members.filter((member: string) => phoneOk(member) && member !== me);
-      chatKey = "g:" + groupId;
+      chatKey = "group_" + groupId;
       groupName = String(group.name ?? "").slice(0, 80);
     } else {
       const users = await db("snichat_users?select=phone&phone=eq." + encodeURIComponent(to));
