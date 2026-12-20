@@ -143,7 +143,7 @@ async function main() {
   const presence = asObject(db.presence);
   await upsert('snichat_presence', Object.entries(presence).filter(([phone]) => userPhones.has(phone)).map(([phone,p]) => ({
     phone,
-    last_seen: new Date(Number(p?.lastSeen || p?.ts) || Date.now()).toISOString(),
+    last_seen: new Date(Number(p?.lastSeen || p?.ts || p) || Date.now()).toISOString(),
     updated_at: now
   })), 'phone');
 
