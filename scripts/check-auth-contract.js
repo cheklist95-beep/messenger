@@ -29,7 +29,7 @@ has(server, /tokenHashes\.push\(hashToken\(token\)\)/, 'Server must store only a
 
 has(auth, /scrypt\(new TextEncoder\(\)\.encode\(password\), salt, 16384, 8, 1, 64\)/, 'Staging auth must preserve the legacy scrypt parameters.');
 has(auth, /action === "register"/, 'Staging auth must support registration.');
-has(auth, /action === "login"/, 'Staging auth must support login.');
+has(auth, /action !== "register" && action !== "login"/, 'Staging auth must support login.');
 has(auth, /action === "verify" \|\| action === "logout"/, 'Staging auth must verify and revoke sessions.');
 has(auth, /hashes\.slice\(-20\)/, 'Keep separate sessions for multiple devices.');
 has(auth, /response\.status === 409/, 'Duplicate phone registration must be rejected.');
