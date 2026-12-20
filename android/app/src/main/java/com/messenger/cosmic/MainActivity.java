@@ -63,6 +63,9 @@ public class MainActivity extends Activity {
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private int connectionRetryCount = 0;
     private boolean connectionRetryScheduled = false;
+    // Prevent the error document loaded with loadDataWithBaseURL from being
+    // mistaken for a fresh failed app navigation by WebView callbacks.
+    private boolean showingErrorPage = false;
     private Runnable pageLoadWatchdog;
     private static final int MAX_CONNECTION_RETRIES = 5;
     private static final long[] CONNECTION_RETRY_DELAYS_MS = {1000L, 2000L, 4000L, 8000L, 15000L};
@@ -116,7 +119,13 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 cancelConnectionRetry();
                 connectionRetryCount = 0;
-                if (webView != null) webView.loadUrl(APP_URL);
+                showingErrorPage = false;
+                if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+                if (webView != null) {
+                    webView.stopLoading();
+                    webView.loadUrl(APP_URL);
+                    startPageLoadWatchdog();
+                }
             });
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
@@ -244,7 +253,9 @@ public class MainActivity extends Activity {
     }
 
     private void showConnectionError(String details) {
-        if (webView == null || isFinishing()) return;
+        if (webView == null || isFinishing() || showingErrorPage) return;
+        showingErrorPage = true;
+        cancelConnectionRetry();
         String safeDetails = details == null ? "Сервер не ответил." : details.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         String html = "<!doctype html><html lang='ru'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
                 "<body style='margin:0;background:#080d20;color:#fff;font-family:Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center'>" +
@@ -284,8 +295,10 @@ public class MainActivity extends Activity {
             nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
             cancelConnectionRetry();
             connectionRetryCount = 0;
-            startPageLoadWatchdog();
+            showingErrorPage = false;
+            webView.stopLoading();
             webView.loadUrl(APP_URL);
+            startPageLoadWatchdog();
         });
         root.addView(nativeDiagnosticOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -339,13 +352,13 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
-                if (url != null && url.startsWith(APP_URL)) startPageLoadWatchdog();
+                if (!showingErrorPage && url != null && url.startsWith(APP_URL)) startPageLoadWatchdog();
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
-                if (request.isForMainFrame()) {
+                if (request.isForMainFrame() && !showingErrorPage) {
                     String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
                     scheduleConnectionRetry(description);
                 }
@@ -354,7 +367,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
-                if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
+                if (!showingErrorPage && failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
                     scheduleConnectionRetry(description);
                 }
             }
@@ -362,7 +375,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
-                if (request.isForMainFrame()) {
+                if (request.isForMainFrame() && !showingErrorPage) {
                     int status = response.getStatusCode();
                     if (status >= 500 || status == 408 || status == 429) {
                         scheduleConnectionRetry("Сервер временно недоступен: HTTP " + status);
@@ -376,6 +389,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+                if (showingErrorPage) return;
                 cancelConnectionRetry();
                 showConnectionError("Не удалось проверить защищённое соединение.");
             }
@@ -383,7 +397,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url != null && url.startsWith(APP_URL)) {
+                if (!showingErrorPage && url != null && url.startsWith(APP_URL)) {
                     if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
                     pageLoadWatchdog = null;
                     view.evaluateJavascript("(function(){var a=document.getElementById('app');return !!(document.body&&a&&(a.children.length>0||a.textContent.trim().length>0));})()", value -> {
