@@ -21,6 +21,9 @@ import android.provider.ContactsContract;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.Environment;
 import android.webkit.CookieManager;
@@ -62,6 +65,24 @@ public class MainActivity extends Activity {
                     requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, CONTACTS_PERMISSION_REQUEST);
                 }
             });
+        }
+        @JavascriptInterface public String getVpnStatus() {
+            try {
+                ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                Network active = manager == null ? null : manager.getActiveNetwork();
+                NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
+                boolean vpnActive = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+                JSONObject status = new JSONObject();
+                status.put("vpnActive", vpnActive);
+                status.put("policy", vpnActive ? "reuse_existing_vpn" : "no_vpn_detected");
+                status.put("tunnelReady", false);
+                status.put("message", vpnActive
+                        ? "Обнаружен активный системный VPN. Snichat не будет его заменять."
+                        : "Сторонний VPN не обнаружен. Встроенный туннель ещё не настроен.");
+                return status.toString();
+            } catch (Exception e) {
+                return "{\\"vpnActive\\":false,\\"tunnelReady\\":false,\\"error\\":\\"network_state_unavailable\\"}";
+            }
         }
         @JavascriptInterface public String getFcmToken() {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
