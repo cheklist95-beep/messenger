@@ -36,3 +36,9 @@ jobs:
             echo "Deploying $fn"
             supabase functions deploy "$fn" --project-ref thlbgbmyaeuqpcikexsv --yes
           done
+
+      - name: Verify staging health endpoint
+        run: |
+          response="$(curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/health)"
+          echo "$response"
+          echo "$response" | jq --exit-status '.ok == true and .configuration == "present"'
