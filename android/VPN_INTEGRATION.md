@@ -1,0 +1,57 @@
+# Snichat VPN integration — implementation plan
+
+Status: preparation branch only. This document does not enable VPN traffic and does not change the production endpoint.
+
+## Current Android baseline
+
+- Native Android app uses Java + WebView.
+- `minSdk 23`, `targetSdk 35`.
+- No `VpnService` is registered and no VPN engine is bundled.
+- The current app opens the existing Render endpoint. Keep this unchanged until a replacement is verified on the user's mobile network without an external VPN.
+
+## Intended behavior
+
+1. Reuse an already-active third-party VPN; never attempt to replace it.
+2. If no VPN is active and Snichat's API is unreachable, request Android's one-time VPN consent and start an app-scoped tunnel.
+3. Route only Snichat traffic through the tunnel (per-app VPN); do not capture all device traffic.
+4. Load SAUNT and AVS profiles from a protected configuration-delivery mechanism. Try SAUNT first, then AVS after a bounded health check.
+5. Refresh profiles without shipping subscription credentials in the APK.
+6. Stop the tunnel cleanly when no longer needed; preserve FCM push as a separate delivery mechanism.
+
+## Mandatory gates before enabling the tunnel
+
+### 1. Confirm profile compatibility
+
+The two subscription links are provider credentials, not a confirmed sing-box configuration. Do not assume their protocols or formats. Obtain a local, redacted profile export or a provider-supported API response and identify supported outbound types. Never commit subscription URLs, access tokens, UUIDs, passwords, private keys, or full generated configs.
+
+### 2. Choose and audit the engine
+
+The candidate engine is sing-box libbox. Its Android integration requires a host `VpnService` and platform callbacks; adding only a Gradle dependency is not a working VPN. The current Android project targets API 23, while current Android sing-box integration guidance recommends API 24 or newer. Do not raise minSdk until device compatibility is checked.
+
+The libbox/sing-box core is GPL-3.0-or-later. Before shipping it, review the exact version's license and determine whether Snichat can be distributed with the corresponding source and required notices. Do not ship a proprietary build under an incompatible license.
+
+### 3. Resolve secure configuration delivery
+
+Do not hardcode the two subscription URLs in Java, resources, BuildConfig, or the APK. APK obfuscation is not secret storage. A server-side relay would need to be reachable before the tunnel starts; the existing backend and Supabase have not been proven reachable on the target mobile network without VPN. This bootstrap dependency must be solved and tested before implementation can claim automatic recovery.
+
+### 4. Network and Android behavior
+
+- Android permits only one active VPN service per user/profile. If another VPN is active, Snichat must not try to silently replace it.
+- Android requires user consent for the first VPN activation through `VpnService.prepare()`.
+- Use per-app allowlisting for `com.messenger.cosmic`.
+- A VPN does not guarantee background process lifetime or push delivery. Keep FCM independent.
+- Add a foreground notification and explicit stop/recovery behavior.
+
+## Safe implementation sequence
+
+1. Validate both providers' profile formats without exposing credentials.
+2. Verify the actual SAUNT and AVS server endpoints from the target mobile network.
+3. Complete the GPL compliance decision and select a pinned libbox release.
+4. Implement the Android VPN service and per-app routing on this branch.
+5. Add protected profile refresh, health checks, and SAUNT-to-AVS failover.
+6. Build a diagnostic APK and test on mobile data with no third-party VPN.
+7. Only after successful tests, prepare a release PR. Do not change production hosting or delete the current backend during this work.
+
+## Current result
+
+This branch is a planning checkpoint only. No VPN service, engine, subscription fetcher, or automatic connection has been enabled yet.
