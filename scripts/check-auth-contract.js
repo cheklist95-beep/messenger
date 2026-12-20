@@ -25,6 +25,7 @@ has(html, /\.catch\(\(\)\s*=>showSessionRetry/, 'Network failure must not clear 
 assert.doesNotMatch(html, /ls\(['\"](?:pw|password)['\"]/, 'Never persist the account password in local storage.');
 has(html, /nativeSessionKeys=new Set\(\['me','nm','tok','auto'\]\)/, 'Android auth session fields must use native secure storage.');
 has(html, /bridge\.saveSecureSession\(JSON\.stringify\(data\)\)/, 'Android session writes must go through the native bridge.');
+has(html, /frame-src 'none'/, 'Embedded frames must be blocked from accessing the native WebView bridge.');
 has(native, /KeyStore\.getInstance\("AndroidKeyStore"\)/, 'Native session encryption must use Android Keystore.');
 has(native, /Cipher\.getInstance\("AES\/GCM\/NoPadding"\)/, 'Native session encryption must use authenticated AES-GCM.');
 has(native, /getSecureSession\(\)/, 'Native bridge must expose encrypted session read.');
