@@ -19,7 +19,7 @@ Do not paste any of these values into chat, issues, or commits. The workflow tra
 
 ## Deploy
 
-Open Actions → Deploy Snichat backend to Koyeb → Run workflow on branch `koyeb-migration`.
+After all repository secrets are saved, send the message «секреты добавлены». I will add the deployment trigger on this isolated branch and start the deployment. The workflow is intentionally not merged into `main`.
 
 The workflow deploys a separate test backend to the Koyeb Frankfurt region using the existing Upstash database and Supabase media storage. It does not replace or shut down Render.
 
