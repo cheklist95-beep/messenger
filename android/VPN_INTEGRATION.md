@@ -230,3 +230,29 @@ The Android service now transforms the supplied desktop-style profile shape at r
 - The catalog contains labels and protocol expectations only. It deliberately contains no subscription URL, server addresses, UUIDs, passwords, REALITY keys, short IDs, or other credentials.
 - The six raw export payloads are not present in the repository or currently accessible file attachments. Therefore the six-profile import path is implemented, but the actual six credentials have not yet been loaded into the vault and no VPN connection/failover is claimed.
 - Japan main/backup remains one endpoint identity; it is not counted as two independent servers.
+
+## Superseding inventory update — nine exports received (2026-12-20)
+
+The earlier six-profile catalog above is obsolete. The user subsequently supplied nine complete Xray JSON exports in this conversation. The code catalog now reflects these nine identities; credentials and endpoints remain excluded from Git:
+
+| ID | Display label | Protocol | Transport/security |
+|---|---|---|---|
+| nl_star | Netherlands ⭐ | VLESS | TCP + REALITY + Vision |
+| japan | Japan ⭐ | VLESS | TCP + REALITY + Vision; main/backup share one endpoint, with a separate backup outbound |
+| de_lte_2 | Germany LTE #2 | VLESS | TCP + REALITY + Vision + TLS ClientHello fragmentation |
+| de_lte_4 | Germany LTE #4 | VLESS | TCP + REALITY + Vision + TLS ClientHello fragmentation |
+| pl_lte_3 | Poland LTE #3 | VLESS | TCP + REALITY + Vision |
+| us_lte_1 | USA LTE #1 | VLESS | TCP + REALITY + Vision + TLS ClientHello fragmentation |
+| de_tls_tcp | Germany TLS | Trojan | TCP + TLS |
+| de_ws | Germany WS | Trojan | WebSocket + TLS |
+| de_xhttp | Germany XHTTP | VLESS | XHTTP + REALITY |
+
+The Java catalog and atomic encrypted batch-import validation now expect exactly these nine profiles. The encrypted store limit remains 12. The raw JSON values have not been copied into source control, APK resources, CI logs, or this document. The chat transcript is not itself a secure runtime configuration-delivery mechanism, so these credentials have not yet been imported into an installed app.
+
+### Compatibility checks still required
+
+- Verify the pinned Xray-core revision accepts every supplied transport and extension, especially XHTTP, Trojan over WebSocket/TLS, finalmask fragmentation, balancer/observatory fields, and the custom TLS fingerprint/cipher settings.
+- Verify that the TUN converter preserves all outbound and routing semantics. Desktop SOCKS/HTTP inbounds are replaced with Android TUN; that conversion alone does not prove runtime compatibility.
+- The nine profiles are nine exports, not necessarily nine independent reachable nodes. Probe each endpoint with a real protocol handshake from the target mobile network before assigning primary/backup priorities. Japan's main and backup entries must not be double-counted as independent servers.
+- No automatic failover, in-app activation, protected profile bootstrap, or real-device connectivity is claimed yet. Keep production unchanged.
+- Treat all pasted credentials as exposed because they were shared in chat; rotate them with the provider before any public release. Confirm provider authorization before distributing the service to Snichat users.
