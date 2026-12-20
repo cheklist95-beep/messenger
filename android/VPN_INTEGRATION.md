@@ -14,15 +14,15 @@ Status: preparation branch only. This document does not enable VPN traffic and d
 1. Reuse an already-active third-party VPN; never attempt to replace it.
 2. If no VPN is active and Snichat's API is unreachable, request Android's one-time VPN consent and start an app-scoped tunnel.
 3. Route only Snichat traffic through the tunnel (per-app VPN); do not capture all device traffic.
-4. Load SAUNT and AVS profiles from a protected configuration-delivery mechanism. Try SAUNT first, then AVS after a bounded health check.
-5. Refresh profiles without shipping subscription credentials in the APK.
+4. Load AVS profiles only from a protected configuration-delivery mechanism. Use independently verified AVS nodes with bounded health checks and failover; never count duplicate outbounds as separate nodes.
+5. Refresh AVS profiles without shipping subscription credentials in the APK.
 6. Stop the tunnel cleanly when no longer needed; preserve FCM push as a separate delivery mechanism.
 
 ## Mandatory gates before enabling the tunnel
 
 ### 1. Confirm profile compatibility
 
-The two subscription links are provider credentials, not a confirmed sing-box configuration. Do not assume their protocols or formats. Obtain a local, redacted profile export or a provider-supported API response and identify supported outbound types. Never commit subscription URLs, access tokens, UUIDs, passwords, private keys, or full generated configs.
+The AVS subscription is a provider credential; the user has supplied six individual exported Xray JSON profiles. Do not embed the subscription URL or any profile credentials. Identify supported outbound types and validate redacted configurations. Never commit subscription URLs, access tokens, UUIDs, passwords, private keys, short IDs, or full generated configs.
 
 ### 2. Choose and audit the engine
 
@@ -44,11 +44,11 @@ Do not hardcode the two subscription URLs in Java, resources, BuildConfig, or th
 
 ## Safe implementation sequence
 
-1. Validate both providers' profile formats without exposing credentials.
-2. Verify the actual SAUNT and AVS server endpoints from the target mobile network.
+1. Validate all supplied AVS profile formats without exposing credentials.
+2. Verify the distinct AVS server endpoints from the target mobile network.
 3. Complete the GPL compliance decision and select a pinned libbox release.
 4. Implement the Android VPN service and per-app routing on this branch.
-5. Add protected profile refresh, health checks, and SAUNT-to-AVS failover.
+5. Add protected AVS profile refresh, health checks, and node-to-node failover.
 6. Build a diagnostic APK and test on mobile data with no third-party VPN.
 7. Only after successful tests, prepare a release PR. Do not change production hosting or delete the current backend during this work.
 
@@ -61,7 +61,7 @@ This branch is a planning checkpoint only. No VPN service, engine, subscription 
 - Happ's public product information describes it as a client that accepts provider subscription URLs and individual keys; it is not itself the VPN server provider.
 - The Happ ecosystem includes Xray JSON profiles and multiple URI protocols. Happwner's own documentation explicitly describes Xray-to-sing-box conversion and notes that some Xray features have no sing-box equivalent. Therefore, a subscription URL alone does not establish that every profile can be converted.
 - Happwner can fetch profiles using a device HWID and a Happ User-Agent, and can decrypt certain Happ subscription/profile formats. Its published terms prohibit commercial use, inclusion in commercial products, or monetization without author permission. It must not be embedded in Snichat without permission.
-- The user's two subscription URLs remain private credentials. They are intentionally not copied into source, CI variables, APK resources, or this repository.
+- The AVS subscription URL and all exported profile credentials are private credentials. They are intentionally not copied into source, CI variables, APK resources, or this repository.
 
 ## Implemented safe groundwork
 
@@ -153,3 +153,40 @@ Two more user-supplied Xray JSON profiles were inspected. Credentials and endpoi
 - The two later profiles (Germany LTE #1 and USA LTE #2) have distinct endpoint identities and are candidates for independent nodes.
 - Do not select a production primary/backup solely from country labels. Measure reachability and latency from the target mobile network and verify authentication/config validity.
 - No profile credentials, UUIDs, public keys, short IDs, or full endpoints are stored in this document or source control.
+
+
+## Complete AVS export inventory (2026-12-20)
+
+Six individual exports have now been supplied. Only AVS is in scope; SAUNT is excluded.
+
+| Export label | Outbound | Transport/security | Notes |
+|---|---|---|---|
+| Germany LTE #2 | VLESS | TCP + REALITY + Vision | Includes `finalmask.tcp` TLS ClientHello fragmentation |
+| Japan | VLESS | TCP + REALITY + Vision | `main` and `backup` are the same endpoint/credentials; count as one node, not two |
+| Germany LTE #1 | VLESS | TCP + REALITY + Vision | Separate endpoint; no `finalmask` in this export |
+| USA LTE #2 | VLESS | TCP + REALITY + Vision | Separate endpoint; includes `finalmask.tcp` TLS ClientHello fragmentation |
+| Germany TLS | Trojan | TCP + TLS | Different protocol; separate endpoint |
+| Poland LTE #4 | VLESS | TCP + REALITY + Vision | Separate endpoint; includes `finalmask.tcp` TLS ClientHello fragmentation |
+
+### Engine compatibility and selection
+
+- The engine must support VLESS, REALITY, Vision, Trojan/TLS, and the exact Xray `finalmask.tcp` fragmentation extension used by three exports.
+- The six exports are not six proven failover nodes. The Japan export contains an internal duplicate; the remaining node identities must be validated for reachability and distinctness.
+- Do not select a primary based on country labels. Measure connect success, handshake success, and latency from the target Russian mobile network. A server that responds to TCP but fails REALITY/TLS authentication is not healthy.
+- Preserve per-profile routing only after normalizing it into an app-owned policy. The original SOCKS/HTTP inbounds are not used by Android's TUN service. QUIC/BitTorrent blocking and domain exceptions require deliberate policy decisions and Android-specific tests.
+- Keep push delivery independent of the VPN tunnel. Android allows one active VPN per user/profile; when a third-party VPN is active, Snichat must reuse the system route and must not replace it.
+
+### AndroidLibXrayLite audit update
+
+The inspected wrapper source is pinned for evaluation at commit `2588aa7d8eb8879a05ba98f263d13faf4facdaf1`. Its README requires JDK, Android SDK/NDK, Go and gomobile, and documents producing an Android AAR with Android API 24. Its repository LICENSE is LGPL-3.0, not a blanket MPL-2.0 license. The wrapper exposes a `CoreController` with `StartLoop(configContent, tunFd)`, `StopLoop()`, lifecycle callbacks, and Android process-UID lookup registration. This confirms a possible TUN integration path, but it is not yet a drop-in Android dependency.
+
+Before bundling:
+- pin and audit the wrapper commit and complete Go module graph;
+- verify all transitive licenses, including the pinned Xray-core revision, and ship required notices/source access;
+- inspect the exact generated gomobile Java API and build the AAR in CI;
+- confirm the pinned Xray parser accepts the three supplied `finalmask` configurations (do not remove the extension silently);
+- implement and test Android TUN descriptor ownership, upstream socket protection, app-only routing, DNS, UDP, foreground service lifecycle, and coexistence with another VPN.
+
+### Current implementation status
+
+The existing branch still contains diagnostic VPN detection only. No engine AAR, Android `VpnService`, protected profile delivery, node health-check/failover controller, or working tunnel has been added. The production endpoint remains unchanged. The next code milestone is a reproducible pinned-engine build and an Android TUN service integration test; it must not be represented as a functioning VPN until an end-to-end mobile-data test succeeds.
