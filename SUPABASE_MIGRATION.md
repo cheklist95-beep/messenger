@@ -115,6 +115,6 @@
 
 ## Android device session storage (20.12.2026)
 
-В `MainActivity.java` добавлены методы native bridge `getSecureSession`, `saveSecureSession`, `clearSecureSession`. Секрет сессии шифруется AES-GCM, ключ создаётся и хранится Android Keystore; в обычных SharedPreferences лежит только зашифрованный blob и IV. В `index.html` ключи `me`, `nm`, `tok`, `auto` на Android WebView перенаправлены в этот bridge; обычный браузер сохраняет прежний fallback. Пароль в хранилище не записывается. В WebView разрешён только текущий HTTPS origin приложения, остальные HTTPS-ссылки открываются внешним приложением.
+В `MainActivity.java` добавлены методы native bridge `getSecureSession`, `saveSecureSession`, `clearSecureSession`. Секрет сессии шифруется AES-GCM, ключ создаётся и хранится Android Keystore; в обычных SharedPreferences лежит только зашифрованный blob и IV. В `index.html` ключи `me`, `nm`, `tok`, `auto` на Android WebView перенаправлены в этот bridge; при первом запуске после обновления старые значения из localStorage однократно переносятся в Keystore и удаляются из localStorage; обычный браузер сохраняет прежний fallback. Пароль в хранилище не записывается. В WebView разрешён только текущий HTTPS origin приложения, остальные HTTPS-ссылки открываются внешним приложением.
 
 Проверка: Android debug APK собран успешно в GitHub Actions run `50622412976`. Это подтверждает компиляцию/сборку, но не заменяет тест на реальном телефоне и проверку восстановления сессии после перезапуска. Release APK не подписан и не выдаётся до проверки нового backend.
