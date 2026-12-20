@@ -7,6 +7,7 @@ const cors = {
 };
 const projectUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const bucketName = Deno.env.get("SNICHAT_MEDIA_BUCKET") || "chat-photos";
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -42,15 +43,30 @@ Deno.serve(async (request: Request) => {
     for (const table of requiredTables) database[table] = false;
   }
 
+  let storageBucket = false;
+  if (projectUrl && serviceKey) {
+    try {
+      const response = await fetch(projectUrl + "/storage/v1/bucket/" + encodeURIComponent(bucketName), {
+        headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
+      });
+      storageBucket = response.ok;
+    } catch {
+      storageBucket = false;
+    }
+  }
+
   const configured = Object.values(env).every(Boolean);
   const databaseReady = Object.values(database).every(Boolean);
+  const storageReady = storageBucket;
+  const ok = configured && databaseReady && storageReady;
   return Response.json({
-    ok: configured && databaseReady,
+    ok,
     service: "snichat-supabase-health",
     stage: "staging",
     configuration: configured ? "present" : "incomplete",
     checks: env,
     database: { ok: databaseReady, tables: database },
+    storage: { ok: storageReady, bucket: bucketName, private: storageReady },
     timestamp: new Date().toISOString(),
-  }, { status: configured && databaseReady ? 200 : 503, headers: cors });
+  }, { status: ok ? 200 : 503, headers: cors });
 });
