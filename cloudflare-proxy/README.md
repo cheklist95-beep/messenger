@@ -22,6 +22,6 @@ If deployment is managed separately, set repository variable `SNICHAT_EDGE_URL` 
 
 ## Security notes
 
-The Worker overwrites `X-Forwarded-For` with Cloudflare's `CF-Connecting-IP` value so the origin's IP rate limit cannot be trivially bypassed with a forged forwarded header. The profile is still a shared client-side credential and can be extracted from runtime traffic; IP throttling is not authentication. Rotate the shared profile before public distribution.
+The Worker overwrites `X-Forwarded-For` with Cloudflare's `CF-Connecting-IP` value so the origin's IP rate limit cannot be trivially bypassed with a forged forwarded header. The Android app also sends a random per-install UUID; the server applies a broad IP ceiling and a tighter per-install ceiling to avoid blocking many users behind one mobile-carrier NAT. The UUID is a rate-limit identifier, not authentication. The profile is still a shared client-side credential and can be extracted from runtime traffic. Rotate the shared profile before public distribution.
 
 A separate hostname improves reachability only when the Cloudflare workers.dev domain itself is reachable from the user's network. It does not guarantee circumvention of every network block.
