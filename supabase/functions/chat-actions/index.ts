@@ -55,6 +55,21 @@ Deno.serve(async (request: Request) => {
     const tok = String(b.tok ?? "");
     if (!await authenticate(me, tok)) return json({ error: "invalid_session" }, 403);
     const action = String(b.action ?? "");
+    if (action === "chat.delete") {
+      const phone = String(b.phone ?? "");
+      if (!phoneOk(phone) || phone === me) return json({ error: "invalid_phone" }, 400);
+      await db("snichat_inbox?recipient_phone=eq." + encodeURIComponent(me) +
+        "&sender_phone=eq." + encodeURIComponent(phone), {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" },
+        });
+      return json({ ok: true });
+    }
+    if (action === "read") {
+      // Inbox entries are acknowledged on receipt; read state is held client-side
+      // until a durable receipt table is introduced in the next migration.
+      return json({ ok: true });
+    }
     if (action === "ack") {
       const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].slice(0, 200) : [];
       const from = String(b.from ?? "");
