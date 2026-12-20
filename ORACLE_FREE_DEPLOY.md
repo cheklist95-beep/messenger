@@ -24,7 +24,7 @@ For the initial test, use a free wildcard DNS hostname:
 - If the public IP is `203.0.113.10`, set the hostname to `203.0.113.10.nip.io`.
 - Replace the example with the VM's actual public IPv4 address.
 
-The deployment workflow configures Nginx and requests a free Let's Encrypt certificate for this hostname. Port 80 and 443 must be reachable from the internet.
+The deployment workflow configures Nginx and requests a free Let's Encrypt certificate for this hostname. It then verifies the dedicated `/__snichat_health` endpoint over public HTTPS. Port 80 and 443 must be reachable from the internet.
 
 ## 3. Add GitHub Actions secrets
 
@@ -52,7 +52,7 @@ To obtain the SSH host key entry, use `ssh-keyscan -H VM_PUBLIC_IP` only after i
 
 After the VM and secrets are ready, say **«VM готова, секреты добавлены»**. After the VM and all secrets are ready, I will add the dedicated `.deploy-oracle` trigger file to this branch. That single commit will start the GitHub Actions deployment workflow. The workflow is intentionally not triggered by its own setup commits. It installs Node.js, deploys the current `main` app code, configures systemd, Nginx and HTTPS, then checks the public endpoint.
 
-The workflow is deliberately isolated on `oracle-cloud-free-deploy`. It does not deploy to or modify Render and does not change the Android app URL. We will first test the new HTTPS hostname from the phone without VPN; only after that succeeds should a separate APK be built with the new URL.
+The workflow is deliberately isolated on `oracle-cloud-free-deploy`. It deploys the current `main` application code and does not modify Render or change the Android app URL. The health endpoint reports only readiness flags and does not expose credentials. We will first test the new HTTPS hostname from the phone without VPN; only after that succeeds should a separate APK be built with the new URL.
 
 ## Important
 
