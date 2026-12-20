@@ -78,6 +78,7 @@ Deno.serve(async (request: Request) => {
       const users = await db("snichat_users?select=phone,credential&phone=in.(" +
         phones.map((p: string) => encodeURIComponent(p)).join(",") + ")");
       const result = Array.isArray(users) ? users : [];
+      if (!result.length) return json({ contacts: [] });
       const profiles = await db("snichat_profiles?select=phone,profile&phone=in.(" +
         result.map((u: Record<string, unknown>) => encodeURIComponent(String(u.phone))).join(",") + ")");
       const byPhone = new Map((Array.isArray(profiles) ? profiles : []).map((p: Record<string, unknown>) =>
