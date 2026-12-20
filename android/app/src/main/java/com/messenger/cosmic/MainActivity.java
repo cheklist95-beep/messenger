@@ -899,7 +899,7 @@ public class MainActivity extends Activity {
             SnichatVpnLauncher.startStoredProfile(this, entry.label);
             Toast.makeText(this, "Запуск профиля: " + entry.label, Toast.LENGTH_LONG).show();
         } catch (Exception e) {
-            Toast.makeText(this, "Не удалось запустить VPN: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Не удалось запустить VPN. Проверьте профиль и разрешение Android.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -938,7 +938,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             vpnRecoveryInProgress = false;
             pendingVpnProfileId = null;
-            android.util.Log.e("Snichat", "Automatic VPN recovery failed", e);
+            android.util.Log.e("Snichat", "Automatic VPN recovery failed: " + e.getClass().getSimpleName());
             return false;
         }
     }
