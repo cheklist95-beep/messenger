@@ -71,18 +71,18 @@ Deno.serve(async (request: Request) => {
       return json({ found: true, contact: { phone: contact.phone, name: contact.name } });
     }
     if (action === "contacts.match") {
-      const phones = Array.isArray(b.phones)
-        ? [...new Set(b.phones.slice(0, 100).map(String).filter((p: string) => phoneOk(p) && p !== me))]
+      const phones: string[] = Array.isArray(b.phones)
+        ? [...new Set<string>(b.phones.slice(0, 100).map((p: unknown) => String(p)).filter((p: string) => phoneOk(p) && p !== me))]
         : [];
       if (!phones.length) return json({ contacts: [] });
       const users = await db("snichat_users?select=phone,credential&phone=in.(" +
-        phones.map((p: string) => encodeURIComponent(p)).join(",") + ")");
+        phones.map((p: string) => encodeURIComponent(String(p))).join(",") + ")");
       const result = Array.isArray(users) ? users : [];
       if (!result.length) return json({ contacts: [] });
       const profiles = await db("snichat_profiles?select=phone,profile&phone=in.(" +
         result.map((u: Record<string, unknown>) => encodeURIComponent(String(u.phone))).join(",") + ")");
-      const byPhone = new Map((Array.isArray(profiles) ? profiles : []).map((p: Record<string, unknown>) =>
-        [String(p.phone), p.profile ?? {}]));
+      const byPhone = new Map<string, Record<string, unknown>>((Array.isArray(profiles) ? profiles : []).map((p: Record<string, unknown>) =>
+        [String(p.phone), (p.profile && typeof p.profile === "object" ? p.profile : {}) as Record<string, unknown>]));
       return json({ contacts: result.map((u: Record<string, unknown>) => {
         const profile = safeProfile(String(u.phone), byPhone.get(String(u.phone)) ?? {}, u.credential);
         return { phone: profile.phone, name: profile.name };
