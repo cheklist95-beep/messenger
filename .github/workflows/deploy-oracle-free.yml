@@ -5,8 +5,7 @@ on:
     branches:
       - oracle-cloud-free-deploy
     paths:
-      - '.github/workflows/deploy-oracle-free.yml'
-      - 'ORACLE_FREE_DEPLOY.md'
+      - '.deploy-oracle'
 
 permissions:
   contents: read
