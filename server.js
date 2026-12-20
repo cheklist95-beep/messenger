@@ -203,8 +203,10 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,token,mode:'login',name:user.name||''}));return;
     }
     if(u.pathname==='/vpn/profiles'){
-      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
-      if(!limited('vpn-profile|'+String(b.me),30,60*60*1000)){res.writeHead(429,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Слишком частые запросы профиля'}));return}
+      const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();
+      const clientIp=forwarded||req.socket.remoteAddress||'unknown';
+      const ipKey=crypto.createHash('sha256').update(clientIp).digest('hex').slice(0,24);
+      if(!limited('vpn-bootstrap|'+ipKey,20,60*60*1000)){res.writeHead(429,{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'3600'}).end(JSON.stringify({error:'Слишком частые запросы VPN-профиля'}));return}
       const raw=process.env.SNICHAT_AVS_PROFILE_DE_LTE_2;
       if(!raw){res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'VPN-профиль пока не настроен на сервере'}));return}
       try{
@@ -213,7 +215,7 @@ const server=http.createServer(async(req,res)=>{
         const outbounds=Array.isArray(profile.outbounds)?profile.outbounds:[];
         const compatible=outbounds.some(o=>o&&String(o.protocol||'').toLowerCase()==='vless'&&o.streamSettings&&String(o.streamSettings.network||'tcp').toLowerCase()==='tcp'&&String(o.streamSettings.security||'').toLowerCase()==='reality');
         if(!remarks.includes('германия')||!remarks.includes('lte')||!remarks.includes('№2')||!compatible)throw new Error('invalid profile');
-        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}).end(JSON.stringify({profiles:{de_lte_2:profile}}));return;
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','X-Content-Type-Options':'nosniff'}).end(JSON.stringify({profiles:{de_lte_2:profile}}));return;
       }catch(e){
         res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'VPN-профиль сервера не прошёл проверку'}));return;
       }
