@@ -52,7 +52,17 @@ public class SupabaseDiagnosticActivity extends Activity {
         {"Selectel API", "https://api.selectel.ru/"},
         {"Selectel Identity API", "https://cloud.api.selcloud.ru/identity/v3/"},
         {"Timeweb Cloud main site", "https://timeweb.cloud/"},
-        {"Timeweb Cloud API", "https://api.timeweb.cloud/api/v1/"}
+        {"Timeweb Cloud API", "https://api.timeweb.cloud/api/v1/"},
+        {"Cloud.ru Organization API", "https://organization.api.cloud.ru/"},
+        {"Cloud.ru Object Storage API", "https://s3.cloud.ru/"},
+        {"Selectel service endpoints API", "https://api.selectel.ru/ones/paas/v2/service/endpoints"},
+        {"Selectel Identity token endpoint", "https://cloud.api.selcloud.ru/identity/v3/auth/tokens"},
+        {"K2 Cloud main site", "https://k2.cloud/"},
+        {"K2 Cloud IAM API", "https://iam.k2.cloud/"},
+        {"K2 Cloud Compute API Moscow", "https://ec2.ru-msk.k2.cloud/"},
+        {"K2 Cloud PaaS API Moscow", "https://paas.ru-msk.k2.cloud/"},
+        {"K2 Cloud Object Storage Moscow", "https://s3.ru-msk.k2.cloud/"},
+        {"K2 Cloud DNS API", "https://route53.k2.cloud/"}
     };
 
     private TextView resultView;
