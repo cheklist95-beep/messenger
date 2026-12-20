@@ -1,0 +1,108 @@
+name: Deploy Snichat to Google Cloud Run
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snichat-cloud-run-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Validate deployment secrets
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          UPSTASH_URL: ${{ secrets.UPSTASH_URL }}
+          UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+        run: |
+          set -eu
+          for name in GCP_PROJECT_ID GCP_SA_KEY UPSTASH_URL UPSTASH_TOKEN SUPABASE_URL SUPABASE_SECRET_KEY VAPID_PUBLIC VAPID_PRIVATE; do
+            eval "value=\${$name:-}"
+            if [ -z "$value" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Install Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Enable required Google Cloud APIs
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com --project="$GCP_PROJECT_ID"
+
+      - name: Create runtime environment file
+        env:
+          UPSTASH_URL: ${{ secrets.UPSTASH_URL }}
+          UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const names = ['UPSTASH_URL','UPSTASH_TOKEN','SUPABASE_URL','SUPABASE_SECRET_KEY','VAPID_PUBLIC','VAPID_PRIVATE'];
+          const values = Object.fromEntries(names.map(name => [name, process.env[name]]));
+          if (names.some(name => !values[name])) process.exit(1);
+          values.NODE_ENV = 'production';
+          fs.writeFileSync('/tmp/snichat-env.json', JSON.stringify(values), { mode: 0o600 });
+          NODE
+
+      - name: Deploy backend and frontend
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          gcloud run deploy snichat-api \
+            --source . \
+            --project="$GCP_PROJECT_ID" \
+            --region=us-central1 \
+            --platform=managed \
+            --allow-unauthenticated \
+            --port=8080 \
+            --memory=512Mi \
+            --cpu=1 \
+            --timeout=3600 \
+            --concurrency=80 \
+            --min=0 \
+            --max=1 \
+            --execution-environment=gen2 \
+            --env-vars-file=/tmp/snichat-env.json \
+            --quiet
+
+      - name: Verify live service and database startup
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          set -eu
+          URL="$(gcloud run services describe snichat-api --project="$GCP_PROJECT_ID" --region=us-central1 --format='value(status.url)')"
+          test -n "$URL"
+          echo "Service URL: $URL"
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-connrefused "$URL/__snichat_health"
+          echo
+          curl --fail --silent --show-error "$URL/" -o /tmp/snichat-index.html
+          grep -qi '<html' /tmp/snichat-index.html
+          echo "Frontend HTTP check: OK"
+          echo "Cloud Run deployment and health checks passed."
