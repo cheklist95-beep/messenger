@@ -109,3 +109,17 @@ The client must:
 ## Deployment boundary
 
 This policy is a design/implementation contract only. The current Supabase environment is staging, and Yandex Cloud/RuStore production infrastructure has not yet been provisioned or verified from the user's mobile network without VPN. Do not change the production APK endpoint or retire the existing backend until the replacement passes the network and acceptance gates.
+
+## Example: monthly allowance renewal
+
+For illustration only, suppose a particular provider meter grants **1,000,000 API invocations per calendar month**:
+
+| Event | Meter usage | Allowance remaining |
+|---|---:|---:|
+| Start of month | 0 | 1,000,000 |
+| After 900,000 invocations | 900,000 | 100,000 |
+| At month end | Previous month's 900,000 is closed | Previous month's unused 100,000 expires |
+| New month, after renewal is confirmed | 0 for the new period | 1,000,000 |
+
+The unused 100,000 is **not** carried over or added to the new month's allowance. The new month starts with the provider's published allowance, not 100,000,000. The example is an invocation meter, **not a promise of one million chat messages**: one user action can trigger multiple billable API invocations, and some background operations may also consume invocations. Each provider meter must be tracked separately using the actual Yandex service pricing and metering unit.
+
