@@ -80,6 +80,11 @@ returns boolean language sql stable security definer
 set search_path = public
 as $$ select exists(select 1 from public.chat_members cm where cm.chat_id=target_chat and cm.user_id=auth.uid()) $$;
 
+create or replace function public.is_chat_creator(target_chat uuid)
+returns boolean language sql stable security definer
+set search_path = public
+as $ select exists(select 1 from public.chats c where c.id=target_chat and c.created_by=auth.uid()) $;
+
 create or replace function public.is_chat_admin(target_chat uuid)
 returns boolean language sql stable security definer
 set search_path = public
@@ -130,7 +135,7 @@ drop policy if exists members_read_chat on public.chat_members;
 create policy members_read_chat on public.chat_members for select to authenticated using (public.is_chat_member(chat_id));
 drop policy if exists members_insert_self_or_owner on public.chat_members;
 create policy members_insert_self_or_owner on public.chat_members for insert to authenticated
-with check ((user_id=auth.uid() and role='owner' and exists(select 1 from public.chats c where c.id=chat_id and c.created_by=auth.uid())) or public.is_chat_admin(chat_id));
+with check ((user_id=auth.uid() and role='owner' and public.is_chat_creator(chat_id)) or public.is_chat_admin(chat_id));
 drop policy if exists members_update_owner on public.chat_members;
 create policy members_update_owner on public.chat_members for update to authenticated
 using (public.is_chat_admin(chat_id))
