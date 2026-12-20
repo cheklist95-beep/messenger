@@ -72,11 +72,9 @@ public final class SnichatVpnProfileStore {
         SnichatAvsProfileCatalog.validateCompleteSet(profilesById);
 
         LinkedHashMap<String, String> previous = new LinkedHashMap<>();
-        ArrayList<String> newlyCreated = new ArrayList<>();
         for (SnichatAvsProfileCatalog.Entry entry : SnichatAvsProfileCatalog.all()) {
             String old = load(context, entry.label);
             previous.put(entry.label, old);
-            if (old == null) newlyCreated.add(entry.label);
         }
 
         try {
