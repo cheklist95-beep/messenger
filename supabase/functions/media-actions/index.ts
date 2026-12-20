@@ -111,7 +111,8 @@ Deno.serve(async (request: Request) => {
       const expiresAt = kind === "audio" ? now + 86400000 :
         retention === "permanent" && kind === "photo" ? null :
         now + (retention === "week" ? 7 : 1) * 86400000;
-      const path = chat + "/" + (groupId ? kind + "s/" : kind === "audio" ? "audio/" : kind + "s/") + id + "." + extension(kind, mime);
+      const folder = groupId ? kind + "s" : kind === "photo" ? "" : kind === "audio" ? "audio" : "videos";
+      const path = chat + "/" + (folder ? folder + "/" : "") + id + "." + extension(kind, mime);
       const signed = await storage("/object/upload/sign/" + bucket + "/" + path.split("/").map(encodeURIComponent).join("/"), {
         method: "POST", body: "{}",
       });
