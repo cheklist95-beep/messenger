@@ -162,6 +162,28 @@ Deno.serve(async (request: Request) => {
         body: JSON.stringify(inboxRows),
       });
     }
+    const pushSecret = Deno.env.get("SNICHAT_INTERNAL_PUSH_SECRET") ?? "";
+    if (pushSecret && recipients.length) {
+      const pushBody = message.text.trim() || (message.photoId ? "📷 Фото" : message.videoId ? "🎬 Видео" : message.audioId ? "🎤 Голосовое сообщение" : "Новое сообщение");
+      try {
+        const pushResponse = await fetch(projectUrl + "/functions/v1/push-delivery", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-snichat-internal-secret": pushSecret,
+          },
+          body: JSON.stringify({
+            recipients,
+            title: isGroup ? groupName : (message.name || ("+" + me)),
+            body: pushBody,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!pushResponse.ok) console.warn("push delivery unavailable:", pushResponse.status);
+      } catch (pushError) {
+        console.warn("push delivery failed:", pushError instanceof Error ? pushError.message : "unknown_error");
+      }
+    }
     return json({ ok: true, ts: message.ts });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown_error";
