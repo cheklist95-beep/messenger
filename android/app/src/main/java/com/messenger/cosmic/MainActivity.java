@@ -433,6 +433,7 @@ public class MainActivity extends Activity {
                 ProxyController.getInstance().setProxyOverride(proxy, mainExecutor, () -> {
                     if (activityDestroyed || webView == null) return;
                     byedpiEnabled = true;
+                    showingErrorPage = false;
                     lastNativeNetworkCheck = "Локальный сетевой модуль активен; проверяем соединение…";
                     runNativeNetworkCheck();
                     startPageLoadWatchdog();
@@ -475,9 +476,15 @@ public class MainActivity extends Activity {
 
     private void retryConnection() {
         if (webView == null || activityDestroyed) return;
+        cancelConnectionRetry();
+        connectionRetryCount = 0;
+        showingErrorPage = false;
+        if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+        webView.stopLoading();
         if (!byedpiEnabled || activeHttpProxyPort() <= 0) {
             startByeDpi();
         } else {
+            startPageLoadWatchdog();
             webView.loadUrl(APP_URL);
         }
     }
