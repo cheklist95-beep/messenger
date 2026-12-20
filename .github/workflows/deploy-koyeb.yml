@@ -1,0 +1,71 @@
+name: Deploy Snichat backend to Koyeb
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snichat-koyeb-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Koyeb CLI
+        uses: koyeb-community/koyeb-actions@v2
+        with:
+          api_token: ${{ secrets.KOYEB_API_TOKEN }}
+
+      - name: Store Upstash URL
+        uses: koyeb/action-git-deploy/secret@v1
+        with:
+          secret-name: SNICHAT_UPSTASH_URL
+          secret-value: ${{ secrets.UPSTASH_URL }}
+
+      - name: Store Upstash token
+        uses: koyeb/action-git-deploy/secret@v1
+        with:
+          secret-name: SNICHAT_UPSTASH_TOKEN
+          secret-value: ${{ secrets.UPSTASH_TOKEN }}
+
+      - name: Store Supabase URL
+        uses: koyeb/action-git-deploy/secret@v1
+        with:
+          secret-name: SNICHAT_SUPABASE_URL
+          secret-value: ${{ secrets.SUPABASE_URL }}
+
+      - name: Store Supabase service key
+        uses: koyeb/action-git-deploy/secret@v1
+        with:
+          secret-name: SNICHAT_SUPABASE_SECRET_KEY
+          secret-value: ${{ secrets.SUPABASE_SECRET_KEY }}
+
+      - name: Store VAPID public key
+        uses: koyeb/action-git-deploy/secret@v1
+        with:
+          secret-name: SNICHAT_VAPID_PUBLIC
+          secret-value: ${{ secrets.VAPID_PUBLIC }}
+
+      - name: Store VAPID private key
+        uses: koyeb/action-git-deploy/secret@v1
+        with:
+          secret-name: SNICHAT_VAPID_PRIVATE
+          secret-value: ${{ secrets.VAPID_PRIVATE }}
+
+      - name: Deploy backend
+        uses: koyeb/action-git-deploy@v1
+        with:
+          app-name: snichat
+          service-name: messenger-api
+          git-url: https://github.com/cheklist95-beep/messenger
+          git-branch: koyeb-migration
+          git-builder: buildpack
+          service-instance-type: free
+          service-regions: fra
+          service-env: PORT=8000,UPSTASH_URL=@SNICHAT_UPSTASH_URL,UPSTASH_TOKEN=@SNICHAT_UPSTASH_TOKEN,SUPABASE_URL=@SNICHAT_SUPABASE_URL,SUPABASE_SECRET_KEY=@SNICHAT_SUPABASE_SECRET_KEY,VAPID_PUBLIC=@SNICHAT_VAPID_PUBLIC,VAPID_PRIVATE=@SNICHAT_VAPID_PRIVATE
+          service-ports: "8000:http"
+          service-routes: "/:8000"
+          service-checks: "8000:http:/"
