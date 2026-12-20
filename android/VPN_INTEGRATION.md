@@ -269,3 +269,13 @@ This source audit verifies API/configuration support only. It does not prove tha
 ### Pinned-core finalmask fragment compatibility
 
 The exact pinned Xray-core commit (`676eaf66f8f0`) includes `infra/conf/transport_finalmask.go`. Its `FragmentMask` JSON structure explicitly accepts `lengths` and `delays` arrays, each containing integer ranges with `from`/`to` members, and its parser maps these to the fragment transport configuration. The same source registers the `fragment` mask type under TCP finalmask. This confirms the field names used by the supplied TLS ClientHello fragmentation profiles are recognized by the pinned core. It is not a live handshake test; invalid range values or other profile fields can still make a particular configuration fail.
+
+
+## Latest Android build verification (2026-12-20)
+
+- Commit: `12f8f9bac2d922d8297093f0fb82ba441acbf62c`.
+- GitHub Actions run: [50675436851](https://github.com/cheklist95-beep/messenger/actions/runs/50675436851) — **success**.
+- Verified steps: pinned Xray Android AAR build/link, Gradle debug APK build, APK artifact upload.
+- Artifact: `messenger-android-debug` (about 62 MB; temporary GitHub Actions artifact).
+- Release signing was skipped because signing secrets are not configured. This is a debug APK build, not a signed production release and not evidence of live VPN connectivity.
+- The build includes saved-profile auto-connect on app launch. It will not request first-time VPN consent unexpectedly and will not replace another active VPN.
