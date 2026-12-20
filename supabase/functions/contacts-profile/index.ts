@@ -84,7 +84,7 @@ Deno.serve(async (request: Request) => {
       const byPhone = new Map<string, Record<string, unknown>>((Array.isArray(profiles) ? profiles : []).map((p: Record<string, unknown>) =>
         [String(p.phone), (p.profile && typeof p.profile === "object" ? p.profile : {}) as Record<string, unknown>]));
       return json({ contacts: result.map((u: Record<string, unknown>) => {
-        const profile = safeProfile(String(u.phone), byPhone.get(String(u.phone)) ?? {}, u.credential);
+        const profile = safeProfile(String(u.phone), byPhone.get(String(u.phone)) ?? ({} as Record<string, unknown>), u.credential);
         return { phone: profile.phone, name: profile.name };
       }) });
     }
