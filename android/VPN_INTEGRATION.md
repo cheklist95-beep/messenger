@@ -316,3 +316,8 @@ A complete user-supplied JSON for catalog identity `us_lte_1` was inspected. Its
 ## Newly supplied AVS profile — USA LTE #1 (2026-12-20)
 
 A complete user-supplied JSON for catalog identity `us_lte_1` was inspected. Its non-secret compatibility shape is VLESS over TCP with REALITY, Vision flow, and TCP TLS ClientHello fragmentation. It matches the catalog's expected `vless/tcp/reality` family. The pinned core source audit previously confirmed support for the TCP fragment mask structure; actual handshake and traffic remain untested. The native importer can identify the supplied `remarks` label, validate the transport/security tuple, and save the profile in the Android Keystore AES-256-GCM vault after on-device import. No credentials, endpoint addresses, public keys, short IDs, or full JSON are copied into source control.
+
+
+## Newly supplied AVS profile — USA LTE #1 (2026-12-20)
+
+A complete user-supplied JSON for catalog identity `us_lte_1` was inspected. Its non-secret compatibility shape is VLESS over TCP with REALITY and the Vision flow, plus a TCP TLS ClientHello fragmentation finalmask. The catalog expects `vless/tcp/reality`; the pinned Xray source audit previously confirmed support for the TCP fragment mask structure. No credentials, endpoint addresses, public keys, short IDs, or full JSON are copied into source control. The profile format matches the catalog, but it must be imported on-device and tested with a real server handshake before it can be called working.
