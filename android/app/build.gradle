@@ -38,6 +38,17 @@ android {
         }
     }
 
+    // Ship separate ARM APKs instead of a 150 MB universal APK. Android devices
+    // select the matching package; x86 emulator builds are intentionally omitted.
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
