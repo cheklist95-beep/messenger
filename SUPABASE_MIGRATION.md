@@ -96,7 +96,9 @@
 
 ## Что пока НЕ готово
 
-Это ещё не рабочая замена backend. Frontend продолжает использовать прежние относительные API-маршруты и авторизацию через собственный токен, а текущая доставка работает через SSE. Нативное шифрованное хранение сессии на Android добавлено, но новая auth-actions функция пока не подключена к клиенту. Новая функция `send-message` пока не подключена к frontend и не развёрнута в проекте; она не заменяет остальные маршруты и пока не отправляет push. Не направлять APK на Supabase и не переносить production до реализации совместимого API/Realtime-клиента, проверки RLS/прав и полноценного тестирования. Существующий парольный формат scrypt нельзя просто заменить на Supabase Auth без отдельной миграции и проверки входа старых аккаунтов.
+В staging-ветке добавлен opt-in транспорт совместимости в `index.html`: маршруты авторизации, отправки/синхронизации сообщений, групп, контактов, профилей, presence, редактирования/удаления сообщений, медиа и регистрации push перенаправляются в соответствующие Supabase Edge Functions, если в `snichat-config.js` задан `window.SNICHAT_EDGE_BASE`. По умолчанию значение пустое, поэтому действующий endpoint не переключается. Вместо SSE клиент использует опрос inbox каждые 4 секунды; сообщения подтверждаются через `chat-actions`. Добавлены presence set/list и удаление входящих сообщений для скрытия чата. Это совместимость для основного текстового/медиа потока, но не полноценная замена старого SSE: события read receipts и live edit/delete не передаются отдельным realtime-каналом, а read action пока подтверждает запрос без сохранения receipt.
+
+Добавлена регистрация FCM-токенов и Web Push subscription в `push-actions`. Для Android `send-message` вызывает защищённую `push-delivery` функцию, которая отправляет FCM HTTP v1 уведомления; доставка best-effort и пропускается, пока не настроены секреты. Web Push subscription пока только сохраняется, отправка Web Push ещё не реализована. Никакой новый endpoint не развёрнут и клиент не переключён: до создания Supabase-проекта, применения миграций, настройки секретов и тестов на телефонах не направлять production APK на Supabase.
 
 Импортёр запускать только на тестовом экспорте и отдельном Supabase-проекте. Перед запуском сделать резервную копию. Сервисный ключ передавать только через переменные окружения в доверенной среде; не вставлять его в GitHub-файлы, чат, frontend или APK.
 
@@ -118,3 +120,38 @@
 В `MainActivity.java` добавлены методы native bridge `getSecureSession`, `saveSecureSession`, `clearSecureSession`. Секрет сессии шифруется AES-GCM, ключ создаётся и хранится Android Keystore; в обычных SharedPreferences лежит только зашифрованный blob и IV. В `index.html` ключи `me`, `nm`, `tok`, `auto` на Android WebView перенаправлены в этот bridge; при первом запуске после обновления старые значения из localStorage однократно переносятся в Keystore и удаляются из localStorage; обычный браузер сохраняет прежний fallback. Пароль в хранилище не записывается. В WebView разрешён только текущий HTTPS origin приложения, остальные HTTPS-ссылки открываются внешним приложением.
 
 Проверка: Android debug APK собран успешно в GitHub Actions run `50622412976`. Это подтверждает компиляцию/сборку, но не заменяет тест на реальном телефоне и проверку восстановления сессии после перезапуска. Release APK не подписан и не выдаётся до проверки нового backend.
+
+
+## Supabase client transport and push (20.12.2026)
+
+### Opt-in endpoint
+
+`snichat-config.js` contains an intentionally empty setting:
+
+```js
+window.SNICHAT_EDGE_BASE = "";
+```
+
+For a separate staging build, set it to the exact base `https://PROJECT_REF.supabase.co/functions/v1`. Do not change the production/main branch setting before VPN-free mobile-network testing. The browser falls back to the existing relative API routes while this value is empty.
+
+### Client route mapping
+
+- `auth-actions`: register/login/verify/logout.
+- `send-message`: direct and group message send.
+- `sync-inbox`: new-message polling; the client polls every 4 seconds and acknowledges received messages.
+- `chat-actions`: ack, read compatibility, edit/delete, hide direct chat.
+- `group-actions`: list/create/manage.
+- `contacts-profile`: contacts, blocks, profiles, presence.
+- `media-actions`: prepare/complete/signed URL for photo/video/audio.
+- `push-actions`: FCM token and Web Push subscription registration; VAPID public key response.
+- `push-delivery`: internal-only FCM HTTP v1 delivery after message persistence.
+
+### Required staging secrets
+
+Keep all values in Supabase Function Secrets, never in the app or repository:
+- `SNICHAT_INTERNAL_PUSH_SECRET`: long random shared secret; same value is required by `send-message` and `push-delivery`.
+- `FCM_SERVICE_ACCOUNT_JSON`: full Firebase service-account JSON for the Firebase project used by the Android app.
+- `VAPID_PUBLIC`: public VAPID key used by browser subscription. Web Push sending is not yet implemented.
+- Supabase supplies `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to deployed functions; never expose service-role key to client code.
+
+FCM delivery is best-effort, with an 8-second timeout; message persistence succeeds even if push delivery fails. The Android service displays the FCM notification title/body. This code has passed static Deno checks, but no real Firebase credentials or device delivery test has been performed.
