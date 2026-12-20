@@ -443,6 +443,7 @@ public class MainActivity extends Activity {
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
         webView.loadUrl(APP_URL);
+        autoStartSavedVpnProfile();
     }
 
     @Override
@@ -494,8 +495,10 @@ public class MainActivity extends Activity {
                     else if (which == 1) showManualAvsImportDialog();
                     else if (which == 2) showStoredVpnProfiles();
                     else {
+                        getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE)
+                                .edit().putBoolean("auto_connect", false).apply();
                         SnichatVpnLauncher.stop(this);
-                        Toast.makeText(this, "Отключение VPN запрошено", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Встроенный VPN отключается; автозапуск выключен", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("Закрыть", null)
@@ -676,10 +679,35 @@ public class MainActivity extends Activity {
         try {
             SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
             if (entry == null) throw new IllegalArgumentException("Неизвестный AVS-профиль");
+            getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE)
+                    .edit().putString("last_profile_id", profileId).putBoolean("auto_connect", true).apply();
             SnichatVpnLauncher.startStoredProfile(this, entry.label);
             Toast.makeText(this, "Запуск профиля: " + entry.label, Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Не удалось запустить VPN: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Reconnects the last user-selected profile on app launch, without
+     * requesting first-time consent or replacing another app's active VPN. */
+    private void autoStartSavedVpnProfile() {
+        android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+        if (!prefs.getBoolean("auto_connect", false) || SnichatVpnService.isTunnelRunning()) return;
+        String profileId = prefs.getString("last_profile_id", "");
+        SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
+        if (entry == null || !SnichatVpnLauncher.hasStoredProfile(this, entry.label)) return;
+
+        ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network active = manager == null ? null : manager.getActiveNetwork();
+        NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
+        if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return;
+
+        // If Android consent was revoked, wait for the user's next explicit connect action.
+        if (SnichatVpnLauncher.prepareConsent(this) != null) return;
+        try {
+            SnichatVpnLauncher.startStoredProfile(this, entry.label);
+        } catch (Exception e) {
+            Toast.makeText(this, "Автоподключение Snichat не удалось: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
