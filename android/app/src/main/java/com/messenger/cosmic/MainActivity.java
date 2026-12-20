@@ -433,6 +433,9 @@ public class MainActivity extends Activity {
                 ProxyController.getInstance().setProxyOverride(proxy, mainExecutor, () -> {
                     if (activityDestroyed || webView == null) return;
                     byedpiEnabled = true;
+                    lastNativeNetworkCheck = "Локальный сетевой модуль активен; проверяем соединение…";
+                    runNativeNetworkCheck();
+                    startPageLoadWatchdog();
                     webView.loadUrl(APP_URL);
                 });
             } catch (Exception | UnsatisfiedLinkError e) {
