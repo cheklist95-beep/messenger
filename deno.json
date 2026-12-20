@@ -1,0 +1,6 @@
+{
+  "nodeModulesDir": "auto",
+  "imports": {
+    "scrypt-js": "npm:scrypt-js@3.0.1"
+  }
+}
