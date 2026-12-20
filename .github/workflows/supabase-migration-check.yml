@@ -42,12 +42,12 @@ jobs:
         run: deno check supabase/functions/health/index.ts supabase/functions/send-message/index.ts supabase/functions/sync-inbox/index.ts supabase/functions/chat-actions/index.ts supabase/functions/contacts-profile/index.ts supabase/functions/group-actions/index.ts supabase/functions/media-actions/index.ts supabase/functions/auth-actions/index.ts supabase/functions/push-actions/index.ts supabase/functions/push-delivery/index.ts
       - name: Execute migrations against PostgreSQL and test auth/RLS behavior
         run: |
-          docker run -d --name snichat-postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres -p 5432:5432 postgres:16 -c wal_level=logical
+          docker run -d --name snichat-postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres -v "$PWD:/workspace:ro" -w /workspace -p 5432:5432 postgres:16 -c wal_level=logical
           for attempt in $(seq 1 30); do
             if docker exec snichat-postgres pg_isready -U postgres -d postgres; then break; fi
             sleep 2
           done
-          docker exec -i snichat-postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/test-supabase-migrations.sql
+          docker exec -i -w /workspace snichat-postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < scripts/test-supabase-migrations.sql
       - name: Verify migration files exist
         run: |
           test -s supabase/migrations/0001_snichat_staging.sql
