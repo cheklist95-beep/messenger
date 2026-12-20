@@ -78,11 +78,52 @@ public class MainActivity extends Activity {
         pageLoadWatchdog = null;
     }
 
+    private volatile String lastNativeNetworkCheck = "Проверка сети ещё не завершена.";
+
+    // Test the gateway with Android's native HTTP stack to separate network
+    // reachability from WebView rendering or JavaScript failures.
+    private void runNativeNetworkCheck() {
+        new Thread(() -> {
+            long started = System.currentTimeMillis();
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(APP_URL).openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("Cache-Control", "no-cache");
+                int status = connection.getResponseCode();
+                String contentType = connection.getContentType();
+                InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                StringBuilder sample = new StringBuilder();
+                if (stream != null) {
+                    byte[] buffer = new byte[96];
+                    int count = stream.read(buffer);
+                    if (count > 0) sample.append(new String(buffer, 0, count, java.nio.charset.StandardCharsets.UTF_8)
+                            .replace("\n", " ").replace("\r", " "));
+                    stream.close();
+                }
+                lastNativeNetworkCheck = "Native HTTP " + status + "; type=" + contentType +
+                        "; first bytes=" + sample + "; " + (System.currentTimeMillis() - started) + " ms";
+            } catch (Exception error) {
+                lastNativeNetworkCheck = "Native request failed: " + error.getClass().getSimpleName() +
+                        ": " + String.valueOf(error.getMessage()) + "; " +
+                        (System.currentTimeMillis() - started) + " ms";
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "snichat-native-network-check").start();
+    }
+
     private void startPageLoadWatchdog() {
         if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
         pageLoadWatchdog = () -> {
             if (webView != null && !isFinishing()) {
-                showConnectionError("Watchdog timeout after 25 seconds.\nWebView URL: " + (webView.getUrl() == null ? "unknown" : webView.getUrl()) + "\nСервер не завершил запуск интерфейса за отведённое время.");
+                showConnectionError("Watchdog timeout after 25 seconds.\nWebView URL: " +
+                        (webView.getUrl() == null ? "unknown" : webView.getUrl()) +
+                        "\n" + lastNativeNetworkCheck +
+                        "\nПоследняя ошибка JavaScript: " + (lastConsoleError.isEmpty() ? "нет" : lastConsoleError));
             }
         };
         connectionHandler.postDelayed(pageLoadWatchdog, 25000L);
@@ -540,6 +581,8 @@ public class MainActivity extends Activity {
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
         connectionRetryCount = 0;
+        lastNativeNetworkCheck = "Проверка сети выполняется...";
+        runNativeNetworkCheck();
         startPageLoadWatchdog();
         webView.loadUrl(APP_URL);
     }
