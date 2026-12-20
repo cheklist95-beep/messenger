@@ -29,12 +29,15 @@ has(push, /fcm\.googleapis\.com\/v1\/projects/, 'Android push must use Firebase 
 has(push, /RSASSA-PKCS1-v1_5/, 'FCM service account assertion must be signed with RSA.');
 has(html, /fn='sync-inbox'/, 'Inbox polling must route to sync-inbox.');
 has(html, /setInterval\(\(\)=>\{if\(!document\.hidden\)pollInbox\(\)\},4000\)/, 'Staging inbox transport must poll for messages when SSE is unavailable.');
-assert.doesNotMatch(html, /new EventSource\(/, 'Staging client must not depend on unavailable cross-origin SSE.');
+has(html, /new EventSource\(/, 'The current backend must retain its existing SSE transport.');
+has(html, /function startLegacyRelay\(/, 'Legacy SSE must remain available until the staging endpoint is explicitly configured.');
+has(html, /function pollInbox\(/, 'Supabase staging must use inbox polling as its transport.');
 has(html, /ls\(['"]me['"],\s*x\)/, 'Remember normalized account phone on this device.');
 has(html, /ls\(['"]tok['"],\s*data\.token\)/, 'Remember session token on this device.');
 has(html, /ls\(['"]auto['"],\s*['"]1['"]\)/, 'Enable automatic login after successful sign-in.');
 has(html, /edgeRequest\('\/auth\/verify'/, 'Verify saved session on app restart through the selected backend.');
 has(html, /if\(r\.ok\)\{enter\(x,n\);return\}/, 'Enter app automatically when saved session is valid.');
+has(html, /d\.error==='invalid_session'/, 'Invalid staging sessions must return the user to login.');
 has(html, /\.catch\(\(\)\s*=>showSessionRetry/, 'Network failure must not clear the saved session.');
 assert.doesNotMatch(html, /ls\(['\"](?:pw|password)['\"]/, 'Never persist the account password in local storage.');
 has(html, /nativeSessionKeys=new Set\(\['me','nm','tok','auto'\]\)/, 'Android auth session fields must use native secure storage.');
@@ -71,4 +74,10 @@ has(authSql, /create or replace function public\.snichat_auth_rate_limit/, 'Shar
 has(authSql, /grant execute on function public\.snichat_auth_session\(text, text, text\) to service_role/, 'Only service role may execute session RPC.');
 has(authSql, /grant execute on function public\.snichat_auth_rate_limit\(text, integer, integer\) to service_role/, 'Only service role may execute rate-limit RPC.');
 
-console.log('Snichat phone/password, per-device session and group-key contracts: OK');
+const inlineScripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
+  .filter(match => !/\\bsrc\\s*=/.test(match[1]))
+  .map(match => match[2]);
+assert.ok(inlineScripts.length, 'The main client script must be present.');
+for (const source of inlineScripts) new Function(source);
+new Function(fs.readFileSync('snichat-config.js', 'utf8'));
+console.log('Snichat phone/password, per-device session, transport and group-key contracts: OK');
