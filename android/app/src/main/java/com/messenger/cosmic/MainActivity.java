@@ -58,12 +58,24 @@ public class MainActivity extends Activity {
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private int connectionRetryCount = 0;
     private boolean connectionRetryScheduled = false;
+    private Runnable pageLoadWatchdog;
     private static final int MAX_CONNECTION_RETRIES = 5;
     private static final long[] CONNECTION_RETRY_DELAYS_MS = {1000L, 2000L, 4000L, 8000L, 15000L};
 
     private void cancelConnectionRetry() {
         connectionHandler.removeCallbacksAndMessages(null);
         connectionRetryScheduled = false;
+        pageLoadWatchdog = null;
+    }
+
+    private void startPageLoadWatchdog() {
+        if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
+        pageLoadWatchdog = () -> {
+            if (webView != null && !isFinishing()) {
+                showConnectionError("Сервер ответил, но интерфейс Snichat не запустился. Проверьте доступность ресурсов приложения и повторите загрузку.");
+            }
+        };
+        connectionHandler.postDelayed(pageLoadWatchdog, 25000L);
     }
 
     private void scheduleConnectionRetry(String details) {
@@ -237,7 +249,7 @@ public class MainActivity extends Activity {
                 "<p style='font-size:12px;color:#7785a8'>" + safeDetails + "</p>" +
                 "<button onclick='SnichatNativePush.retryConnection()' style='margin-top:16px;border:0;border-radius:12px;padding:14px 28px;background:#4f7cff;color:white;font-size:16px;font-weight:bold'>Повторить</button>" +
                 "</main></body></html>";
-        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+        webView.loadDataWithBaseURL(APP_URL, html, "text/html", "UTF-8", null);
     }
 
     @Override
@@ -295,6 +307,12 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (url != null && url.startsWith(APP_URL)) startPageLoadWatchdog();
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request.isForMainFrame()) {
@@ -336,9 +354,18 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith(APP_URL)) {
-                    cancelConnectionRetry();
-                    connectionRetryCount = 0;
-                    refreshFcmToken();
+                    if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
+                    pageLoadWatchdog = null;
+                    view.evaluateJavascript("(function(){var a=document.getElementById('app');return !!(document.body&&a&&(a.children.length>0||a.textContent.trim().length>0));})()", value -> {
+                        if (webView == null || isFinishing()) return;
+                        if ("true".equals(value)) {
+                            cancelConnectionRetry();
+                            connectionRetryCount = 0;
+                            refreshFcmToken();
+                        } else {
+                            showConnectionError("Главная страница получена, но приложение не сформировало интерфейс. Возможна ошибка JavaScript или загрузки ресурсов.");
+                        }
+                    });
                 }
             }
             @Override
