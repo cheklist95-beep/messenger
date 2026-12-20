@@ -34,6 +34,7 @@ import android.webkit.JsResult;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.ConsoleMessage;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceError;
 import android.webkit.SslErrorHandler;
@@ -66,6 +67,7 @@ public class MainActivity extends Activity {
     // Prevent the error document loaded with loadDataWithBaseURL from being
     // mistaken for a fresh failed app navigation by WebView callbacks.
     private boolean showingErrorPage = false;
+    private String lastConsoleError = "";
     private Runnable pageLoadWatchdog;
     private static final int MAX_CONNECTION_RETRIES = 5;
     private static final long[] CONNECTION_RETRY_DELAYS_MS = {1000L, 2000L, 4000L, 8000L, 15000L};
@@ -80,7 +82,7 @@ public class MainActivity extends Activity {
         if (pageLoadWatchdog != null) connectionHandler.removeCallbacks(pageLoadWatchdog);
         pageLoadWatchdog = () -> {
             if (webView != null && !isFinishing()) {
-                showConnectionError("Сервер ответил, но интерфейс Snichat не запустился. Проверьте доступность ресурсов приложения и повторите загрузку.");
+                showConnectionError("Watchdog timeout after 25 seconds.\nWebView URL: " + (webView.getUrl() == null ? "unknown" : webView.getUrl()) + "\nСервер не завершил запуск интерфейса за отведённое время.");
             }
         };
         connectionHandler.postDelayed(pageLoadWatchdog, 25000L);
@@ -256,7 +258,9 @@ public class MainActivity extends Activity {
         if (webView == null || isFinishing() || showingErrorPage) return;
         showingErrorPage = true;
         cancelConnectionRetry();
-        String safeDetails = details == null ? "Сервер не ответил." : details.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        String diagnosticDetails = details == null ? "Сервер не ответил." : details;
+        if (!lastConsoleError.isEmpty()) diagnosticDetails += "\nПоследняя ошибка JavaScript: " + lastConsoleError;
+        String safeDetails = diagnosticDetails.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         String html = "<!doctype html><html lang='ru'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
                 "<body style='margin:0;background:#080d20;color:#fff;font-family:Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center'>" +
                 "<main style='padding:28px;max-width:420px'><div style='font-size:42px;margin-bottom:18px'>☁</div>" +
@@ -360,7 +364,9 @@ public class MainActivity extends Activity {
                 super.onReceivedError(view, request, error);
                 if (request.isForMainFrame() && !showingErrorPage) {
                     String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
-                    scheduleConnectionRetry(description);
+                    String failing = request.getUrl() == null ? APP_URL : request.getUrl().toString();
+                    int code = error == null ? 0 : error.getErrorCode();
+                    scheduleConnectionRetry("WebView network error " + code + ": " + description + "\nURL: " + failing);
                 }
             }
 
@@ -368,7 +374,7 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
                 if (!showingErrorPage && failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
-                    scheduleConnectionRetry(description);
+                    scheduleConnectionRetry("WebView network error " + errorCode + ": " + description + "\nURL: " + failingUrl);
                 }
             }
 
@@ -378,10 +384,10 @@ public class MainActivity extends Activity {
                 if (request.isForMainFrame() && !showingErrorPage) {
                     int status = response.getStatusCode();
                     if (status >= 500 || status == 408 || status == 429) {
-                        scheduleConnectionRetry("Сервер временно недоступен: HTTP " + status);
+                        scheduleConnectionRetry("HTTP " + status + "\nURL: " + request.getUrl());
                     } else {
                         cancelConnectionRetry();
-                        showConnectionError("Ошибка сервера: HTTP " + status);
+                        showConnectionError("HTTP " + status + "\nURL: " + request.getUrl());
                     }
                 }
             }
@@ -391,7 +397,7 @@ public class MainActivity extends Activity {
                 handler.cancel();
                 if (showingErrorPage) return;
                 cancelConnectionRetry();
-                showConnectionError("Не удалось проверить защищённое соединение.");
+                showConnectionError("Не удалось проверить защищённое соединение.\n" + (error == null ? "SSL details unavailable" : error.toString()));
             }
 
             @Override
@@ -426,6 +432,15 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                if (message != null && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    lastConsoleError = message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")";
+                    if (lastConsoleError.length() > 1200) lastConsoleError = lastConsoleError.substring(0, 1200);
+                }
+                return true;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
