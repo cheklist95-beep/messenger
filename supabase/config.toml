@@ -24,3 +24,6 @@ verify_jwt = false
 
 [functions.auth-actions]
 verify_jwt = false
+
+[functions.push-actions]
+verify_jwt = false
