@@ -84,7 +84,8 @@
 - `supabase/migrations/0001_snichat_staging.sql` — изолированная схема staging для пользователей, профилей, групп, сообщений, очереди, блокировок, медиа, push и presence. RLS включён, прямой доступ anon/authenticated закрыт; доступ предполагается только через доверенные Edge Functions.
 - `scripts/import-legacy-to-supabase.js` — импортёр резервной копии формата `/backup/export` в новый staging-проект. Он сохраняет legacy credential JSON, очередь, историю, группы, блокировки, метаданные медиа и push-токены. Импортёр не переносит сами бинарные файлы из Storage.
 - `supabase/functions/health/index.ts` — безопасная проверка конфигурации staging без раскрытия секретов.
-- `supabase/functions/send-message/index.ts` — первая staging Edge Function для отправки личных и групповых сообщений с проверкой импортированного legacy-токена, членства, блокировок и принадлежности медиа.
+- `supabase/functions/send-message/index.ts` — staging Edge Function для отправки личных и групповых сообщений с проверкой импортированного legacy-токена, членства, блокировок и принадлежности медиа.
+- `supabase/functions/sync-inbox/index.ts` — staging endpoint для получения очереди входящих сообщений с проверкой legacy-токена.
 - CI выполняет `deno check` для Edge Functions; это статическая проверка, не интеграционный тест с Supabase.
 - `.github/workflows/supabase-migration-check.yml` — базовая проверка синтаксиса импортёра и наличия миграционных файлов.
 
