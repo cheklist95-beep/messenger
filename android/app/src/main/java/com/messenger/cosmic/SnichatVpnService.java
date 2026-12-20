@@ -145,7 +145,7 @@ public final class SnichatVpnService extends VpnService {
                         return 0;
                     }
                     @Override public long onEmitStatus(long level, String message) {
-                        Log.i(TAG, "Xray[" + level + "]: " + message);
+                        Log.i(TAG, "Xray status update level=" + level);
                         return 0;
                     }
                 };
@@ -159,7 +159,7 @@ public final class SnichatVpnService extends VpnService {
                 long generation = ++tunnelGeneration;
                 startHealthMonitor(generation);
             } catch (Exception e) {
-                Log.e(TAG, "VPN startup failed", e);
+                Log.e(TAG, "VPN startup failed: " + e.getClass().getSimpleName());
                 stopTunnelLocked();
                 updateNotification("Не удалось запустить защищённое соединение");
                 stopSelf(startId);
@@ -317,7 +317,7 @@ public final class SnichatVpnService extends VpnService {
                 int code = connection.getResponseCode();
                 if (code >= 200 && code < 300) return true;
             } catch (Exception e) {
-                Log.d(TAG, "VPN connectivity probe endpoint unavailable: " + probeUrl);
+                Log.d(TAG, "VPN connectivity probe endpoint unavailable");
             } finally {
                 if (connection != null) connection.disconnect();
             }
@@ -361,7 +361,7 @@ public final class SnichatVpnService extends VpnService {
                     break;
                 }
             } catch (Exception e) {
-                Log.e(TAG, "Unable to evaluate imported fallback profiles", e);
+                Log.e(TAG, "Unable to evaluate imported fallback profiles: " + e.getClass().getSimpleName());
             }
 
             if (nextId == null) {
@@ -378,7 +378,7 @@ public final class SnichatVpnService extends VpnService {
         try {
             SnichatVpnLauncher.startStoredProfile(this, nextLabel);
         } catch (Exception e) {
-            Log.e(TAG, "Unable to start fallback profile", e);
+            Log.e(TAG, "Unable to start fallback profile: " + e.getClass().getSimpleName());
         }
         return true;
     }
@@ -476,7 +476,7 @@ public final class SnichatVpnService extends VpnService {
                 InetSocketAddress remote = new InetSocketAddress(InetAddress.getByName(dstIp), (int) dstPort);
                 return connectivity.getConnectionOwnerUid(protocol, local, remote);
             } catch (Exception e) {
-                Log.w(TAG, "Unable to resolve socket owner", e);
+                Log.w(TAG, "Unable to resolve socket owner: " + e.getClass().getSimpleName());
                 return -1;
             }
         }
@@ -494,11 +494,11 @@ public final class SnichatVpnService extends VpnService {
         tunnelGeneration++;
         tunnelRunning = false;
         if (controller != null) {
-            try { controller.stopLoop(); } catch (Exception e) { Log.w(TAG, "Xray stop failed", e); }
+            try { controller.stopLoop(); } catch (Exception e) { Log.w(TAG, "Xray stop failed: " + e.getClass().getSimpleName()); }
             controller = null;
         }
         if (tunInterface != null) {
-            try { tunInterface.close(); } catch (Exception e) { Log.w(TAG, "TUN close failed", e); }
+            try { tunInterface.close(); } catch (Exception e) { Log.w(TAG, "TUN close failed: " + e.getClass().getSimpleName()); }
             tunInterface = null;
         }
     }
