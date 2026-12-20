@@ -99,3 +99,18 @@ Implementation decision:
 - Evaluate a pinned Xray-core Android embedding path and its MPL-2.0 obligations before choosing it. Keep the existing app minSdk and production endpoint unchanged during evaluation.
 - Before enabling a tunnel, build a local config-validation test from a redacted fixture, then implement the Android VpnService/TUN bridge and per-app routing.
 - The first profile alone does not establish that both provider subscriptions can be refreshed securely or that the endpoint is reachable from the user's mobile network without VPN.
+
+
+## Android Xray embedding candidate
+
+A maintained Go-mobile wrapper candidate was inspected: `github.com/2dust/AndroidLibXrayLite`. Its current module pins `github.com/xtls/xray-core` and documents building an Android AAR with gomobile at Android API 24. This is a more direct route for this Xray JSON profile than translating it to sing-box, but it raises the app's practical minimum Android API to 24 and requires a pinned Go/NDK build toolchain in CI.
+
+Before adoption:
+- inspect the wrapper's exported API and license files at the exact pinned commit;
+- pin its Go module graph and build inputs;
+- confirm the selected Xray-core revision parses the supplied `finalmask.fragment` fields;
+- build AARs for the device ABIs actually used by Snichat;
+- implement the Android `VpnService` TUN descriptor bridge and protect the engine's upstream sockets from routing back into its own tunnel;
+- test DNS, IPv4, UDP, app-only routing, stop/restart, and handover from an already-active VPN.
+
+No wrapper or native binary has been added to the APK yet. The candidate is an evaluation target, not a completed integration.
