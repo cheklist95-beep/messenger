@@ -15,7 +15,16 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public class SupabaseDiagnosticActivity extends Activity {
     private static final String[][] TARGETS = {
-        {"Supabase API", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/health"},
+        {"Supabase health", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/health"},
+        {"Edge auth-actions (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/auth-actions"},
+        {"Edge send-message (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/send-message"},
+        {"Edge sync-inbox (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/sync-inbox"},
+        {"Edge chat-actions (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/chat-actions"},
+        {"Edge contacts-profile (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/contacts-profile"},
+        {"Edge group-actions (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/group-actions"},
+        {"Edge media-actions (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/media-actions"},
+        {"Edge push-actions (ожидается HTTP 200 или 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/push-actions"},
+        {"Edge push-delivery (ожидается HTTP 405)", "https://thlbgbmyaeuqpcikexsv.supabase.co/functions/v1/push-delivery"},
         {"Vercel platform", "https://vercel.app/"},
         {"Netlify platform", "https://netlify.app/"},
         {"GitHub", "https://github.com/"},
@@ -52,7 +61,7 @@ public class SupabaseDiagnosticActivity extends Activity {
         content.addView(title);
 
         TextView description = new TextView(this);
-        description.setText("Проверяем зарубежные и российские серверные платформы, включая Yandex Cloud и RuStore, без VPN. Старый мессенджер и его данные не затрагиваются.");
+        description.setText("Проверяем доступность Supabase Edge Functions и резервных платформ без VPN. HTTP 405 для POST-функции означает, что адрес отвечает, но GET для неё не разрешён. Старый мессенджер и его данные не затрагиваются.");
         description.setTextColor(Color.rgb(190, 202, 225));
         description.setTextSize(15);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
