@@ -185,14 +185,14 @@ create policy devices_delete_self on public.push_devices for delete to authentic
 create or replace function public.guard_message_identity()
 returns trigger language plpgsql
 set search_path = public
-as $
+as $$
 begin
   if new.chat_id <> old.chat_id or new.sender_id <> old.sender_id or new.id <> old.id then
     raise exception 'message identity is immutable';
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists messages_identity_immutable on public.messages;
 create trigger messages_identity_immutable
 before update on public.messages
