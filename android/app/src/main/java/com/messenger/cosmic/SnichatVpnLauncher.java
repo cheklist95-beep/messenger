@@ -30,6 +30,20 @@ public final class SnichatVpnLauncher {
         }
     }
 
+    /** Starts one already-imported AVS profile from the Android Keystore vault. */
+    public static void startStoredProfile(Context context, String profileLabel) throws Exception {
+        String protectedConfig = SnichatVpnProfileStore.load(context, profileLabel);
+        if (protectedConfig == null) {
+            throw new IllegalStateException("Профиль AVS ещё не импортирован: " + profileLabel);
+        }
+        startWithProtectedConfig(context, protectedConfig);
+    }
+
+    /** Checks profile presence without exposing its configuration or credentials. */
+    public static boolean hasStoredProfile(Context context, String profileLabel) {
+        return SnichatVpnProfileStore.labels(context).contains(profileLabel);
+    }
+
     public static void stop(Context context) {
         Intent intent = new Intent(context, SnichatVpnService.class);
         intent.setAction(SnichatVpnService.ACTION_STOP);
