@@ -55,3 +55,20 @@ Do not hardcode the two subscription URLs in Java, resources, BuildConfig, or th
 ## Current result
 
 This branch is a planning checkpoint only. No VPN service, engine, subscription fetcher, or automatic connection has been enabled yet.
+
+## Confirmed Happ-specific findings (2026-12-20)
+
+- Happ's public product information describes it as a client that accepts provider subscription URLs and individual keys; it is not itself the VPN server provider.
+- The Happ ecosystem includes Xray JSON profiles and multiple URI protocols. Happwner's own documentation explicitly describes Xray-to-sing-box conversion and notes that some Xray features have no sing-box equivalent. Therefore, a subscription URL alone does not establish that every profile can be converted.
+- Happwner can fetch profiles using a device HWID and a Happ User-Agent, and can decrypt certain Happ subscription/profile formats. Its published terms prohibit commercial use, inclusion in commercial products, or monetization without author permission. It must not be embedded in Snichat without permission.
+- The user's two subscription URLs remain private credentials. They are intentionally not copied into source, CI variables, APK resources, or this repository.
+
+## Implemented safe groundwork
+
+- Added `ACCESS_NETWORK_STATE`.
+- Added native `SnichatNativePush.getVpnStatus()` diagnostic method. It reports whether Android's active network is a VPN and labels the policy as reuse-existing; it does not start, stop, or replace any VPN.
+- The diagnostic explicitly reports `tunnelReady: false`. No fake connected state is exposed.
+
+## Remaining blocker
+
+A secure subscription bootstrap cannot be implemented by hardcoding the two URLs into a public APK. The production backend and Supabase have not been proven reachable without VPN from the target mobile network. The next viable step is to validate the actual subscription response and profile formats locally, then choose a legally distributable engine and a protected delivery design. No traffic is routed through a tunnel until those checks pass.
