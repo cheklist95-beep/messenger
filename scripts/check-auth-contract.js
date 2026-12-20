@@ -21,6 +21,7 @@ has(html, /ls\(['"]auto['"],\s*['"]1['"]\)/, 'Enable automatic login after succe
 has(html, /fetch\(['"]\/auth\/verify['"]/, 'Verify saved session on app restart.');
 has(html, /if\(r\.ok\)\{enter\(x,n\);return\}/, 'Enter app automatically when saved session is valid.');
 has(html, /\.catch\(\(\)\s*=>showSessionRetry/, 'Network failure must not clear the saved session.');
+assert.doesNotMatch(html, /ls\(['\"](?:pw|password)['\"]/, 'Never persist the account password in local storage.');
 has(server, /const validPhone=m=>\/\^\\d\{7,15\}\$\/\.test/, 'Server must validate international phone digits.');
 has(server, /pw\.length<10\|\|pw\.length>128/, 'Server must enforce password length.');
 has(server, /if\(user&&typeof user!=='string'\)/, 'Server must reject duplicate account registration.');
@@ -32,6 +33,8 @@ has(auth, /action === "register"/, 'Staging auth must support registration.');
 has(auth, /action !== "register" && action !== "login"/, 'Staging auth must support login.');
 has(auth, /action === "verify" \|\| action === "logout"/, 'Staging auth must verify and revoke sessions.');
 has(auth, /hashes\.slice\(-20\)/, 'Keep separate sessions for multiple devices.');
+has(auth, /crypto\.getRandomValues\(new Uint8Array\(32\)\)/, 'Each device login must receive a cryptographically random session token.');
+has(auth, /v !== hash/, 'Logout must revoke only the current device token.');
 has(auth, /response\.status === 409/, 'Duplicate phone registration must be rejected.');
 has(send, /chatKey = "group_" \+ groupId/, 'Group send key must match legacy media and history keys.');
 has(chat, /chatKey = "group_" \+ groupId/, 'Group edit/delete key must match legacy media and history keys.');
