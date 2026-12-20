@@ -14,6 +14,8 @@ import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -59,6 +61,39 @@ public final class SnichatVpnProfileStore {
 
         if (!prefs.edit().putString(storageKey, envelope.toString()).commit()) {
             throw new IllegalStateException("Не удалось сохранить зашифрованный VPN-профиль");
+        }
+    }
+
+    /**
+     * Validates and stores the complete six-profile AVS set.
+     * Existing entries are restored if any encrypted write fails.
+     */
+    public static synchronized void saveCompleteAvsSet(Context context, Map<String, String> profilesById) throws Exception {
+        SnichatAvsProfileCatalog.validateCompleteSet(profilesById);
+
+        LinkedHashMap<String, String> previous = new LinkedHashMap<>();
+        ArrayList<String> newlyCreated = new ArrayList<>();
+        for (SnichatAvsProfileCatalog.Entry entry : SnichatAvsProfileCatalog.all()) {
+            String old = load(context, entry.label);
+            previous.put(entry.label, old);
+            if (old == null) newlyCreated.add(entry.label);
+        }
+
+        try {
+            for (SnichatAvsProfileCatalog.Entry entry : SnichatAvsProfileCatalog.all()) {
+                save(context, entry.label, profilesById.get(entry.id));
+            }
+        } catch (Exception failure) {
+            for (SnichatAvsProfileCatalog.Entry entry : SnichatAvsProfileCatalog.all()) {
+                String old = previous.get(entry.label);
+                try {
+                    if (old == null) delete(context, entry.label);
+                    else save(context, entry.label, old);
+                } catch (Exception rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+            }
+            throw failure;
         }
     }
 
