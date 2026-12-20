@@ -1140,6 +1140,45 @@ function fillChat(){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!es||es.readyState===2)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
 function showSessionRetry(message){app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub',message),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)}
+// Диагностика ошибок запуска: выводим причину вместо пустого/синего экрана.
+(function(){
+  let shown=false;
+  function showRuntimeError(kind,detail){
+    if(shown)return;
+    shown=true;
+    const root=document.getElementById('app');
+    if(!root)return;
+    const box=document.createElement('div');
+    box.style.cssText='position:fixed;inset:0;z-index:2147483647;overflow:auto;padding:24px 18px;background:#080d20;color:#fff;font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere';
+    const title=document.createElement('h2');
+    title.textContent='SNICHAT — ОШИБКА JAVASCRIPT';
+    title.style.cssText='font-size:20px;color:#ff8585;margin:0 0 16px';
+    const message=document.createElement('pre');
+    message.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;color:#e5eaff;background:#151d30;padding:14px;border-radius:12px;font:13px/1.5 monospace';
+    message.textContent=String(kind)+'\n'+String(detail||'Причина не указана').slice(0,3500);
+    const note=document.createElement('p');
+    note.textContent='Этот текст предназначен для диагностики. Перезапустите приложение после фикса.';
+    const retry=document.createElement('button');
+    retry.textContent='Перезапустить Snichat';
+    retry.style.cssText='padding:14px 18px;border:0;border-radius:12px;background:#657cff;color:white;font-weight:700;font-size:15px';
+    retry.onclick=()=>location.reload();
+    box.append(title,message,note,retry);
+    root.appendChild(box);
+  }
+  window.addEventListener('error',function(e){
+    const target=e&&e.target;
+    if(target&&target!==window){
+      const src=target.src||target.href||target.tagName||'ресурс';
+      showRuntimeError('Ошибка загрузки ресурса',src);
+      return;
+    }
+    showRuntimeError('JavaScript error',(e&&e.message||'Неизвестная ошибка')+'\n'+(e&&e.filename||'')+':'+(e&&e.lineno||0)+':'+(e&&e.colno||0)+'\n'+(e&&e.error&&e.error.stack||''));
+  },true);
+  window.addEventListener('unhandledrejection',function(e){
+    const r=e&&e.reason;
+    showRuntimeError('Необработанная ошибка Promise',r&&(r.stack||r.message)||String(r||'Причина не указана'));
+  });
+})();
 applyTheme();
 // Автовход: сразу показываем экран, чтобы медленный сервер не оставлял пустую страницу.
 // Проверка сохранённой сессии ограничена по времени; токен при сетевой ошибке не удаляется.
