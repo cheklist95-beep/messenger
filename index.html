@@ -353,7 +353,19 @@ button:focus-visible,input:focus-visible{outline:2px solid #91aaff;outline-offse
 const app=document.getElementById('app');
 let me='',myName='',peer=null,st={contacts:{},msgs:{},read:{},blocked:{}},conns={},connecting={},view={t:'home'},status='подключение...',replying=null;
 const digits=s=>String(s||'').replace(/\D/g,'');
-function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}}
+const nativeSessionKeys=new Set(['me','nm','tok','auto']);
+function ls(k,v){
+  const bridge=window.SnichatNativePush;
+  if(nativeSessionKeys.has(k)&&bridge&&typeof bridge.getSecureSession==='function'&&typeof bridge.saveSecureSession==='function'){
+    try{
+      let data={};try{data=JSON.parse(bridge.getSecureSession()||'{}')||{}}catch(_){}
+      if(v===undefined)return data[k]===undefined?null:String(data[k]);
+      if(v===null)delete data[k];else data[k]=String(v);
+      return bridge.saveSecureSession(JSON.stringify(data))?v:null;
+    }catch(_){return null}
+  }
+  try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v);return v}catch(e){return null}
+}
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 const save=()=>ls('mm_'+me,JSON.stringify(st));
 const groupState={};
@@ -446,7 +458,9 @@ function login(msg){
       const legacyTok=ls('tok')||'';
       const r=await fetch('/auth/'+(mode==='register'?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:x,password,name:nm,legacyTok})});
       const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'Не удалось выполнить вход');
-      ls('me',x);ls('nm',data.name||nm);ls('tok',data.token);ls('auto','1');
+      ls('me',x);ls('nm',data.name||nm);
+      if(!data.token||ls('tok',data.token)!==data.token)throw new Error('Не удалось безопасно сохранить сессию на устройстве');
+      ls('auto','1');
       try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()}catch(_){}
       enter(x,nm);
     }catch(err){go.disabled=false;renderMode();e.textContent=err.message||'Ошибка соединения';}
