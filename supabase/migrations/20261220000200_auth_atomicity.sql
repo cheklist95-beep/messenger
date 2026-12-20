@@ -74,26 +74,29 @@ begin
          || jsonb_build_object(
               'tokenHashes',
               coalesce((
-                select jsonb_agg(x.token_hash order by x.position desc)
+                select jsonb_agg(y.token_hash order by y.position desc)
                 from (
-                  select distinct on (v.token_hash)
-                         v.token_hash, v.position
+                  select x.token_hash, x.position
                   from (
-                    select e.value as token_hash, e.ordinality as position
-                    from jsonb_array_elements_text(
-                      case
-                        when jsonb_typeof(u.credential->'tokenHashes') = 'array'
-                        then u.credential->'tokenHashes'
-                        else '[]'::jsonb
-                      end
-                    ) with ordinality as e(value, ordinality)
-                    union all
-                    select p_token_hash, 9223372036854775807::bigint
-                  ) v
-                  order by v.token_hash, v.position desc
-                ) x
-                order by x.position desc
-                limit 20
+                    select distinct on (v.token_hash)
+                           v.token_hash, v.position
+                    from (
+                      select e.value as token_hash, e.ordinality as position
+                      from jsonb_array_elements_text(
+                        case
+                          when jsonb_typeof(u.credential->'tokenHashes') = 'array'
+                          then u.credential->'tokenHashes'
+                          else '[]'::jsonb
+                        end
+                      ) with ordinality as e(value, ordinality)
+                      union all
+                      select p_token_hash, 9223372036854775807::bigint
+                    ) v
+                    order by v.token_hash, v.position desc
+                  ) x
+                  order by x.position desc
+                  limit 20
+                ) y
               ), '[]'::jsonb)
             )
          || jsonb_build_object('lastLogin', floor(extract(epoch from clock_timestamp()) * 1000)::bigint),
