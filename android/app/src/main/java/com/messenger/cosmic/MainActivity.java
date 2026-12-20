@@ -129,6 +129,7 @@ public class MainActivity extends Activity {
     /**
      * Fetches the public AVS bootstrap natively so profile JSON never enters the
      * WebView JavaScript heap. It works before login and does not depend on page JS.
+     * The endpoint is reached through the configured edge origin when deployed.
      */
     private void bootstrapVpnProfileAsync() {
         new Thread(() -> {
