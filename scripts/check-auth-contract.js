@@ -74,9 +74,18 @@ has(authSql, /create or replace function public\.snichat_auth_rate_limit/, 'Shar
 has(authSql, /grant execute on function public\.snichat_auth_session\(text, text, text\) to service_role/, 'Only service role may execute session RPC.');
 has(authSql, /grant execute on function public\.snichat_auth_rate_limit\(text, integer, integer\) to service_role/, 'Only service role may execute rate-limit RPC.');
 
-const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
-  .filter(match => !/\bsrc\s*=/.test(match[1]))
-  .map(match => match[2]);
+const inlineScripts = [];
+let scriptCursor = 0;
+while (true) {
+  const open = html.indexOf('<script', scriptCursor);
+  if (open < 0) break;
+  const openEnd = html.indexOf('>', open);
+  const close = html.indexOf('</script>', openEnd);
+  if (openEnd < 0 || close < 0) break;
+  const tag = html.slice(open, openEnd + 1);
+  if (!tag.includes('src=') && !tag.includes('src =')) inlineScripts.push(html.slice(openEnd + 1, close));
+  scriptCursor = close + 9;
+}
 assert.ok(inlineScripts.length, 'The main client script must be present.');
 for (const source of inlineScripts) new Function(source);
 new Function(fs.readFileSync('snichat-config.js', 'utf8'));
