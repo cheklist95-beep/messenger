@@ -123,3 +123,22 @@ Supabase Auth не принимает текущие scrypt-хеши как го
 ### Дополнение 20.12.2026: атомарные auth-операции
 
 Миграция `20261220000200_auth_atomicity.sql` добавляет RPC `snichat_auth_session` (атомарное добавление/отзыв конкретного device token hash) и `snichat_auth_rate_limit` (общий лимитер 8 попыток за 15 минут). Edge Function `auth-actions` использует RPC вместо PATCH всего JSON credential и локальной Map. RPC доступны только service_role. Миграция обязательна до развёртывания auth-actions; без неё endpoint должен оставаться выключенным.
+
+
+## Frontend staging transport adapter (20.12.2026)
+
+The existing client API calls now have an opt-in transport adapter. `snichat-config.js` exposes `window.SNICHAT_EDGE_BASE`, default empty. When set to `https://PROJECT_REF.supabase.co/functions/v1`, requests map to the corresponding Edge Functions; when empty, the current relative backend remains in use. This prevents an accidental production cutover before staging is verified.
+
+Supported mappings:
+- Auth: `auth-actions`.
+- Direct/group send: `send-message`.
+- Inbox sync: `sync-inbox`, polled every 4 seconds; received messages are acknowledged via `chat-actions`.
+- Ack/read/edit/delete/chat-hide: `chat-actions`.
+- Groups: `group-actions`.
+- Contacts/profile/presence: `contacts-profile`.
+- Photo/video/audio prepare/complete/url: `media-actions`.
+- FCM token and Web Push subscription registration: `push-actions`.
+- VAPID public key: GET `push-actions`.
+- FCM notification delivery: internal `push-delivery`, called by `send-message` after message persistence and protected by `SNICHAT_INTERNAL_PUSH_SECRET`.
+
+Limitations: polling is not a full replacement for SSE. Live read receipts and separate realtime edit/delete events are not yet implemented; read requests currently return success without durable receipt storage. Web Push subscriptions are saved but Web Push delivery is not implemented. Android FCM delivery requires valid Firebase service-account credentials in Supabase Function Secrets and has not been tested against a real device.
