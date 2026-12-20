@@ -71,7 +71,7 @@ jobs:
         run: |
           set -o pipefail
           npx --yes wrangler@4 deploy --config wrangler.toml 2>&1 | tee /tmp/snichat-wrangler.log
-          EDGE_URL="$(grep -Eo 'https://snichat-edge\\.[a-zA-Z0-9-]+\\.workers\\.dev' /tmp/snichat-wrangler.log | tail -n 1)"
+          EDGE_URL="$(grep -Eo 'https://snichat-edge\.[a-zA-Z0-9-]+\.workers\.dev' /tmp/snichat-wrangler.log | tail -n 1)"
           if [ -z "$EDGE_URL" ]; then
             echo "Cloudflare deploy completed but workers.dev URL was not detected. Set repository variable SNICHAT_EDGE_URL to the deployed HTTPS origin."
             exit 1
