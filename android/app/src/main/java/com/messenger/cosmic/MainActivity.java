@@ -46,7 +46,7 @@ import android.widget.EditText;
 import android.widget.Toast;
 
 public class MainActivity extends Activity {
-    private static final String APP_URL = "https://messenger-ovzp.onrender.com/";
+    private static final String APP_URL = "https://snichat.cheklist95.workers.dev/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
@@ -343,7 +343,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("messenger-ovzp.onrender.com".equalsIgnoreCase(uri.getHost())) return false;
+                if ("snichat.cheklist95.workers.dev".equalsIgnoreCase(uri.getHost())) return false;
                 if ("https".equalsIgnoreCase(uri.getScheme()) || "mailto".equalsIgnoreCase(uri.getScheme())) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
                     return true;
