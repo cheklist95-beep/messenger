@@ -184,9 +184,14 @@ Before bundling:
 - pin and audit the wrapper commit and complete Go module graph;
 - verify all transitive licenses, including the pinned Xray-core revision, and ship required notices/source access;
 - inspect the exact generated gomobile Java API and build the AAR in CI;
-- confirm the pinned Xray parser accepts the three supplied `finalmask` configurations (do not remove the extension silently);
+- confirm the pinned Xray parser accepts the three supplied `finalmask` configurations (do not remove the extension silently); the pinned Xray-core source contains `FragmentMask` fields `lengths` and `delays`, and maps `packets: tlshello` to the first TLS ClientHello packet;
 - implement and test Android TUN descriptor ownership, upstream socket protection, app-only routing, DNS, UDP, foreground service lifecycle, and coexistence with another VPN.
 
 ### Current implementation status
 
 The existing branch still contains diagnostic VPN detection only. No engine AAR, Android `VpnService`, protected profile delivery, node health-check/failover controller, or working tunnel has been added. The production endpoint remains unchanged. The next code milestone is a reproducible pinned-engine build and an Android TUN service integration test; it must not be represented as a functioning VPN until an end-to-end mobile-data test succeeds.
+
+
+### Reproducible engine build checkpoint
+
+Added `.github/workflows/build-xray-android-aar.yml`. It checks out the wrapper at the pinned commit, installs the Go version and gomobile revision declared by its module, builds the Android AAR for API 24+, and uploads the AAR as a short-lived CI artifact. This is an engine-build checkpoint only: the AAR is not yet linked into Snichat and does not create a working tunnel.
