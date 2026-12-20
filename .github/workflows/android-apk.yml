@@ -122,12 +122,40 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: android
+
+      - name: Verify APK contains native Xray runtime
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -l "$APK" | grep -q "lib/$ABI/libgojni.so" || {
+              echo "::error::Native Xray runtime missing for $ABI"
+              exit 1
+            }
+          done
+          echo "APK structure: native Xray runtime present for all four packaged ABIs."
+
+      - name: Validate release signing secrets
+        if: ${{ env.SNICHAT_KEYSTORE_BASE64 != '' }}
+        env:
+          SNICHAT_STORE_PASSWORD: ${{ secrets.SNICHAT_STORE_PASSWORD }}
+          SNICHAT_KEY_ALIAS: ${{ secrets.SNICHAT_KEY_ALIAS }}
+          SNICHAT_KEY_PASSWORD: ${{ secrets.SNICHAT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SNICHAT_STORE_PASSWORD" || { echo "::error::SNICHAT_STORE_PASSWORD is missing"; exit 1; }
+          test -n "$SNICHAT_KEY_ALIAS" || { echo "::error::SNICHAT_KEY_ALIAS is missing"; exit 1; }
+          test -n "$SNICHAT_KEY_PASSWORD" || { echo "::error::SNICHAT_KEY_PASSWORD is missing"; exit 1; }
+          echo "Release signing configuration is complete."
+
       - name: Prepare release signing key
         if: ${{ env.SNICHAT_KEYSTORE_BASE64 != '' }}
         run: |
+          set -euo pipefail
           echo "$SNICHAT_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          test -s android/app/release.keystore
 
-      - name: Build signed release APK
         if: ${{ env.SNICHAT_KEYSTORE_BASE64 != '' }}
         env:
           SNICHAT_KEYSTORE_FILE: release.keystore
