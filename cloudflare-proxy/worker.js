@@ -21,6 +21,8 @@ export default {
     headersIn.delete("host");
     headersIn.set("X-Forwarded-Host", incoming.host);
     headersIn.set("X-Forwarded-Proto", "https");
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (clientIp) headersIn.set("X-Forwarded-For", clientIp);
 
     const upstreamRequest = new Request(target.toString(), {
       method: request.method,
