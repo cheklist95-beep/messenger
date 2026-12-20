@@ -9,10 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Canonical inventory of the six AVS exports recorded in VPN_INTEGRATION.md.
- * Credentials and endpoints are intentionally not embedded in the APK or source.
- */
+/** Inventory of the nine AVS Xray exports supplied in this conversation. */
 public final class SnichatAvsProfileCatalog {
     public static final class Entry {
         public final String id;
@@ -31,12 +28,15 @@ public final class SnichatAvsProfileCatalog {
 
     static {
         ArrayList<Entry> entries = new ArrayList<>();
+        entries.add(new Entry("nl_star", "🇳🇱 Нидерланды ⭐️", "vless"));
+        entries.add(new Entry("japan", "🇯🇵 Япония ⭐", "vless"));
         entries.add(new Entry("de_lte_2", "🇩🇪 Германия LTE №2", "vless"));
-        entries.add(new Entry("japan", "🇯🇵 Япония", "vless"));
-        entries.add(new Entry("de_lte_1", "🇩🇪 Германия LTE №1", "vless"));
-        entries.add(new Entry("us_lte_2", "🇺🇸 США LTE №2", "vless"));
-        entries.add(new Entry("de_tls", "🇩🇪 Германия TLS", "trojan"));
-        entries.add(new Entry("pl_lte_4", "🇵🇱 Польша LTE №4", "vless"));
+        entries.add(new Entry("de_lte_4", "🇩🇪 Германия LTE №4", "vless"));
+        entries.add(new Entry("pl_lte_3", "🇵🇱 Польша LTE №3", "vless"));
+        entries.add(new Entry("us_lte_1", "🇺🇸 США LTE №1", "vless"));
+        entries.add(new Entry("de_tls_tcp", "🇩🇪 Германия TLS", "trojan"));
+        entries.add(new Entry("de_ws", "🇩🇪 Германия WS", "trojan"));
+        entries.add(new Entry("de_xhttp", "🇩🇪 Германия XHTTP", "vless"));
         ENTRIES = Collections.unmodifiableList(entries);
 
         LinkedHashMap<String, Entry> byId = new LinkedHashMap<>();
@@ -54,14 +54,10 @@ public final class SnichatAvsProfileCatalog {
         return BY_ID.get(id);
     }
 
-    /**
-     * Validates one desktop Xray export against its expected AVS protocol.
-     * Does not log or return any credential-bearing field.
-     */
+    /** Validate one desktop Xray export without logging credential-bearing fields. */
     public static void validate(String id, String profileJson) throws Exception {
         Entry expected = find(id);
         if (expected == null) throw new IllegalArgumentException("Неизвестный AVS-профиль");
-
         if (profileJson == null || profileJson.trim().isEmpty() || profileJson.length() > 2_000_000) {
             throw new IllegalArgumentException("Пустой или слишком большой AVS-профиль: " + expected.label);
         }
@@ -75,36 +71,27 @@ public final class SnichatAvsProfileCatalog {
         boolean protocolFound = false;
         for (int i = 0; i < outbounds.length(); i++) {
             JSONObject outbound = outbounds.optJSONObject(i);
-            if (outbound == null) continue;
-            if (expected.protocol.equalsIgnoreCase(outbound.optString("protocol", ""))) {
+            if (outbound != null && expected.protocol.equalsIgnoreCase(outbound.optString("protocol", ""))) {
                 protocolFound = true;
                 break;
             }
         }
-
         if (!protocolFound) {
             throw new IllegalArgumentException(
                     "Неверный протокол для " + expected.label + "; ожидался " + expected.protocol.toUpperCase());
         }
     }
 
-    /**
-     * Validates the complete six-profile set before any profile is persisted.
-     * Map keys must be the stable catalog IDs, not display labels.
-     */
+    /** Validate the entire nine-profile batch before persisting any item. */
     public static void validateCompleteSet(Map<String, String> profiles) throws Exception {
         if (profiles == null || profiles.size() != ENTRIES.size()) {
-            throw new IllegalArgumentException("Для комплекта AVS нужны все 6 профилей");
+            throw new IllegalArgumentException("Для комплекта AVS нужны все 9 профилей");
         }
-
         for (Entry entry : ENTRIES) {
             String json = profiles.get(entry.id);
-            if (json == null) {
-                throw new IllegalArgumentException("Не получен профиль: " + entry.label);
-            }
+            if (json == null) throw new IllegalArgumentException("Не получен профиль: " + entry.label);
             validate(entry.id, json);
         }
-
         for (String id : profiles.keySet()) {
             if (!BY_ID.containsKey(id)) throw new IllegalArgumentException("В комплекте есть неизвестный профиль");
         }
