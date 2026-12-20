@@ -53,6 +53,8 @@ import android.webkit.URLUtil;
 import android.widget.EditText;
 import android.text.InputType;
 import android.widget.Toast;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 public class MainActivity extends Activity {
     private static final String APP_URL = BuildConfig.APP_URL;
@@ -624,22 +626,65 @@ public class MainActivity extends Activity {
     }
 
     private void showVpnMenu() {
-        String[] actions = {"Импортировать AVS JSON-файлы", "Вставить JSON из сообщения", "Подключить AVS-профиль", "Отключить встроенный VPN"};
+        String[] actions = {"Импортировать AVS JSON-файлы", "Вставить JSON из сообщения", "Подключить AVS-профиль", "Отключить встроенный VPN", "Лицензии открытых компонентов"};
         new AlertDialog.Builder(this)
                 .setTitle("Защищённое соединение Snichat")
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) openAvsImportPicker();
                     else if (which == 1) showManualAvsImportDialog();
                     else if (which == 2) showStoredVpnProfiles();
-                    else {
+                    else if (which == 3) {
                         getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE)
                                 .edit().putBoolean("auto_connect", false).apply();
                         SnichatVpnLauncher.stop(this);
                         Toast.makeText(this, "Встроенный VPN отключается; автозапуск выключен", Toast.LENGTH_SHORT).show();
+                    } else {
+                        showOpenSourceNotices();
                     }
                 })
                 .setNegativeButton("Закрыть", null)
                 .show();
+    }
+
+    private void showOpenSourceNotices() {
+        try (InputStream in = getAssets().open("licenses/NOTICE.txt");
+             ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            new AlertDialog.Builder(this)
+                    .setTitle("Открытые компоненты")
+                    .setMessage(bytes.toString("UTF-8"))
+                    .setNegativeButton("Закрыть", null)
+                    .setNeutralButton("LGPL-3.0", (dialog, which) -> showLicenseFile("LGPL-3.0.txt"))
+                    .setPositiveButton("GPL-3.0", (dialog, which) -> showLicenseFile("GPL-3.0.txt"))
+                    .show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось открыть сведения о лицензиях", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showLicenseFile(String fileName) {
+        try (InputStream in = getAssets().open("licenses/" + fileName);
+             ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            TextView text = new TextView(this);
+            int padding = (int) (16 * getResources().getDisplayMetrics().density);
+            text.setPadding(padding, padding, padding, padding);
+            text.setTextSize(12);
+            text.setText(bytes.toString("UTF-8"));
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(text);
+            new AlertDialog.Builder(this)
+                    .setTitle(fileName)
+                    .setView(scroll)
+                    .setPositiveButton("Закрыть", null)
+                    .show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось открыть файл лицензии", Toast.LENGTH_SHORT).show();
+        }
     }
 
     /**
