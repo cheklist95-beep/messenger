@@ -1,14 +1,9 @@
 name: Build pinned Android Xray engine
 
 on:
+  # The Android APK workflow already builds and links this pinned AAR.
+  # Keep this standalone workflow manual to avoid duplicate 45-minute builds.
   workflow_dispatch:
-  push:
-    branches:
-      - snichat-vpn-integration
-    paths:
-      - "android/VPN_INTEGRATION.md"
-      - "android/vpn/**"
-      - ".github/workflows/build-xray-android-aar.yml"
 
 permissions:
   contents: read
