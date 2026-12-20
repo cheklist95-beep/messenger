@@ -1,0 +1,176 @@
+name: Deploy Snichat to Oracle Always Free
+
+on:
+  push:
+    branches:
+      - oracle-cloud-free-deploy
+    paths:
+      - '.github/workflows/deploy-oracle-free.yml'
+      - 'ORACLE_FREE_DEPLOY.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snichat-oracle-free
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate deployment secrets
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          ORACLE_DOMAIN: ${{ secrets.ORACLE_DOMAIN }}
+          UPSTASH_URL: ${{ secrets.UPSTASH_URL }}
+          UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+        run: |
+          set -euo pipefail
+          for name in ORACLE_HOST ORACLE_USER ORACLE_SSH_PRIVATE_KEY ORACLE_SSH_KNOWN_HOSTS ORACLE_DOMAIN UPSTASH_URL UPSTASH_TOKEN SUPABASE_URL SUPABASE_SECRET_KEY VAPID_PUBLIC VAPID_PRIVATE; do
+            if [ -z "${!name:-}" ]; then echo "::error::Missing GitHub Actions secret: $name"; exit 1; fi
+          done
+
+      - name: Checkout deployment branch
+        uses: actions/checkout@v4
+
+      - name: Prepare SSH and application environment
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          UPSTASH_URL: ${{ secrets.UPSTASH_URL }}
+          UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$ORACLE_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          cat > "$RUNNER_TEMP/snichat.env" <<EOF
+          PORT=10000
+          NODE_ENV=production
+          UPSTASH_URL=$UPSTASH_URL
+          UPSTASH_TOKEN=$UPSTASH_TOKEN
+          SUPABASE_URL=$SUPABASE_URL
+          SUPABASE_SECRET_KEY=$SUPABASE_SECRET_KEY
+          VAPID_PUBLIC=$VAPID_PUBLIC
+          VAPID_PRIVATE=$VAPID_PRIVATE
+          CONTACT=mailto:admin@example.com
+          EOF
+          chmod 600 "$RUNNER_TEMP/snichat.env"
+          scp -i ~/.ssh/id_ed25519 "$RUNNER_TEMP/snichat.env" "$ORACLE_USER@$ORACLE_HOST:/tmp/snichat.env"
+          rm -f "$RUNNER_TEMP/snichat.env"
+
+      - name: Install and deploy Snichat
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_DOMAIN: ${{ secrets.ORACLE_DOMAIN }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 "$ORACLE_USER@$ORACLE_HOST" "DOMAIN='$ORACLE_DOMAIN' bash -s" <<'REMOTE'
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl git nginx certbot python3-certbot-nginx nodejs npm
+          NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
+          if [ "$NODE_MAJOR" -lt 18 ]; then
+            curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+            sudo apt-get install -y nodejs
+          fi
+          sudo id snichat >/dev/null 2>&1 || sudo useradd --system --home /opt/snichat --shell /usr/sbin/nologin snichat
+          sudo install -d -o snichat -g snichat /opt/snichat/app
+          sudo install -o root -g root -m 600 /tmp/snichat.env /etc/snichat.env
+          rm -f /tmp/snichat.env
+          if [ ! -d /opt/snichat/app/.git ]; then
+            sudo -u snichat git clone --depth 1 --branch main https://github.com/cheklist95-beep/messenger.git /opt/snichat/app
+          else
+            sudo -u snichat git -C /opt/snichat/app fetch --depth 1 origin main
+            sudo -u snichat git -C /opt/snichat/app reset --hard origin/main
+          fi
+          sudo -u snichat npm --prefix /opt/snichat/app install --omit=dev
+          sudo tee /etc/systemd/system/snichat.service >/dev/null <<'UNIT'
+          [Unit]
+          Description=Snichat Messenger API
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=simple
+          User=snichat
+          Group=snichat
+          WorkingDirectory=/opt/snichat/app
+          EnvironmentFile=/etc/snichat.env
+          ExecStart=/usr/bin/node /opt/snichat/app/server.js
+          Restart=always
+          RestartSec=5
+          KillSignal=SIGTERM
+          TimeoutStopSec=35
+          NoNewPrivileges=true
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          sudo tee /etc/nginx/sites-available/snichat >/dev/null <<NGINX
+          server {
+              listen 80;
+              server_name $DOMAIN;
+              client_max_body_size 100m;
+              location / {
+                  proxy_pass http://127.0.0.1:10000;
+                  proxy_http_version 1.1;
+                  proxy_set_header Host \$host;
+                  proxy_set_header X-Real-IP \$remote_addr;
+                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto \$scheme;
+                  proxy_buffering off;
+                  proxy_read_timeout 3600s;
+                  proxy_send_timeout 3600s;
+              }
+          }
+          NGINX
+          sudo ln -sfn /etc/nginx/sites-available/snichat /etc/nginx/sites-enabled/snichat
+          sudo rm -f /etc/nginx/sites-enabled/default
+          sudo nginx -t
+          sudo systemctl enable --now snichat
+          sudo systemctl reload nginx
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:10000/ -o /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:10000/ -o /dev/null
+          sudo certbot --nginx --non-interactive --agree-tos --register-unsafely-without-email -d "$DOMAIN" --redirect
+          sudo systemctl enable nginx
+          sudo systemctl reload nginx
+          echo "Snichat backend deployed. HTTPS domain: https://$DOMAIN"
+          REMOTE
+
+      - name: Verify public HTTPS endpoint
+        env:
+          ORACLE_DOMAIN: ${{ secrets.ORACLE_DOMAIN }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent --show-error "https://$ORACLE_DOMAIN/" -o /dev/null; then
+              echo "HTTPS endpoint responds successfully."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Public HTTPS check failed. Check Oracle ingress rules for TCP 80 and 443, DNS, and the server logs."
+          exit 1
