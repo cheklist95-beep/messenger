@@ -63,7 +63,7 @@ Deno.serve(async (request: Request) => {
       const groupFilter = groupId ? "&group_id=eq." + encodeURIComponent(groupId) : "&group_id=eq.";
       await db("snichat_inbox?recipient_phone=eq." + encodeURIComponent(me) +
         "&sender_phone=eq." + encodeURIComponent(from) + groupFilter +
-        "&message_id=in.(" + ids.map(encodeURIComponent).join(",") + ")", {
+        "&message_id=in.(" + ids.map(id => encodeURIComponent(String(id))).join(",") + ")", {
           method: "DELETE",
           headers: { Prefer: "return=minimal" },
         });
