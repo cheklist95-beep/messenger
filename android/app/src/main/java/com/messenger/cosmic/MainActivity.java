@@ -4,6 +4,7 @@ import android.Manifest;
 import android.os.Build;
 import android.app.Activity;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import android.widget.FrameLayout;
 import android.widget.Button;
 import android.view.ViewGroup;
@@ -82,12 +83,15 @@ public class MainActivity extends Activity {
                 NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
                 boolean vpnActive = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
                 JSONObject status = new JSONObject();
+                boolean snichatTunnel = SnichatVpnService.isTunnelRunning();
                 status.put("vpnActive", vpnActive);
-                status.put("policy", vpnActive ? "reuse_existing_vpn" : "no_vpn_detected");
-                status.put("tunnelReady", false);
-                status.put("message", vpnActive
-                        ? "Обнаружен активный системный VPN. Snichat не будет его заменять."
-                        : "Сторонний VPN не обнаружен. Встроенный туннель ещё не настроен.");
+                status.put("policy", snichatTunnel ? "snichat_vpn_active" : (vpnActive ? "reuse_existing_vpn" : "no_vpn_detected"));
+                status.put("tunnelReady", snichatTunnel);
+                status.put("message", snichatTunnel
+                        ? "Защищённое соединение Snichat активно."
+                        : (vpnActive
+                            ? "Обнаружен активный системный VPN. Snichat не будет его заменять."
+                            : "Встроенный туннель Snichat не запущен."));
                 return status.toString();
             } catch (Exception e) {
                 return "{\"vpnActive\":false,\"tunnelReady\":false,\"error\":\"network_state_unavailable\"}";
