@@ -82,7 +82,7 @@ Deno.serve(async (request: Request) => {
       const group = groups[0].payload ?? {};
       const members = Array.isArray(group.members) ? group.members.map(String) : [];
       if (!members.includes(me)) return json({ error: "not_a_group_member" }, 403);
-      chatKey = "g:" + groupId;
+      chatKey = "group_" + groupId;
       recipients = members.filter((p: string) => phoneOk(p) && p !== me);
     } else {
       const blocks = await db("snichat_blocks?select=blocker_phone&or=(" +
