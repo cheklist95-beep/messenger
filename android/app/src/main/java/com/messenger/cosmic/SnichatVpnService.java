@@ -272,8 +272,8 @@ public final class SnichatVpnService extends VpnService {
                     consecutiveFailures++;
                     Log.w(TAG, "VPN connectivity probe failed (" + consecutiveFailures + "/3)");
                     if (consecutiveFailures >= 3) {
-                        switchToNextHealthyCandidate(generation);
-                        return;
+                        if (switchToNextHealthyCandidate(generation)) return;
+                        consecutiveFailures = 0;
                     }
                     updateNotification("Проверка соединения: повторная попытка " + consecutiveFailures + "/3");
                 }
@@ -324,20 +324,20 @@ public final class SnichatVpnService extends VpnService {
         return false;
     }
 
-    private void switchToNextHealthyCandidate(long generation) {
+    private boolean switchToNextHealthyCandidate(long generation) {
         String nextId = null;
         String nextLabel = null;
         synchronized (lifecycleLock) {
-            if (stopping || generation != tunnelGeneration || controller == null) return;
+            if (stopping || generation != tunnelGeneration || controller == null) return true;
             long now = System.currentTimeMillis();
-            if (now - lastFailoverAttemptAt < 90_000L) return;
+            if (now - lastFailoverAttemptAt < 90_000L) return false;
             lastFailoverAttemptAt = now;
 
             android.content.SharedPreferences prefs =
                     getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
             String currentId = prefs.getString("last_profile_id", "");
             SnichatAvsProfileCatalog.Entry current = SnichatAvsProfileCatalog.find(currentId);
-            if (current == null) return;
+            if (current == null) return false;
 
             try {
                 String currentJson = SnichatVpnProfileStore.load(this, current.label);
@@ -363,8 +363,8 @@ public final class SnichatVpnService extends VpnService {
             }
 
             if (nextId == null) {
-                updateNotification("Нет другого проверенного профиля; текущее соединение сохранено");
-                return;
+                updateNotification("Другой импортированный профиль не найден; проверка продолжится");
+                return false;
             }
 
             // Persist only the non-secret profile ID. The JSON remains encrypted in Keystore storage.
@@ -377,8 +377,8 @@ public final class SnichatVpnService extends VpnService {
             SnichatVpnLauncher.startStoredProfile(this, nextLabel);
         } catch (Exception e) {
             Log.e(TAG, "Unable to start fallback profile", e);
-            updateNotification("Не удалось переключить VPN-профиль");
         }
+        return true;
     }
 
     /** Returns endpoint host:port pairs only; never logs or persists credentials. */
