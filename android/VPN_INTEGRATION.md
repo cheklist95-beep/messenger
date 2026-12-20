@@ -279,3 +279,20 @@ The exact pinned Xray-core commit (`676eaf66f8f0`) includes `infra/conf/transpor
 - Artifact: `messenger-android-debug` (about 62 MB; temporary GitHub Actions artifact).
 - Release signing was skipped because signing secrets are not configured. This is a debug APK build, not a signed production release and not evidence of live VPN connectivity.
 - The build includes saved-profile auto-connect on app launch. It will not request first-time VPN consent unexpectedly and will not replace another active VPN.
+
+
+## Automatic connectivity checks and fallback selection (2026-12-20)
+
+Implemented in `SnichatVpnService` on the development branch:
+- After Xray starts, Snichat periodically checks HTTPS reachability from the Snichat process. Because the Snichat package is the VPN allowlisted app, these requests test traffic through the app-scoped TUN rather than merely testing whether the Xray core started.
+- The monitor tries two independent HTTPS probe endpoints. One successful 2xx response marks the current route reachable; three consecutive failed rounds trigger fallback evaluation.
+- Fallback candidates are taken only from AVS profiles already imported into the encrypted local vault. The current profile is skipped, and candidates whose endpoint set is identical to or wholly contained in the current endpoint set are skipped to avoid switching to a duplicate export such as a Japan main/backup pair.
+- The selected profile ID is updated locally and the next profile is started through the same native VPN service. No profile JSON or credentials are written to preferences or logs.
+- If no distinct imported candidate exists, Snichat keeps the current tunnel and continues health monitoring. A 90-second cooldown limits repeated failover attempts.
+- The import validator now checks the expected protocol + transport + security family for each catalog entry (VLESS/TCP/REALITY, Trojan/TCP/TLS, Trojan/WS/TLS, VLESS/XHTTP/REALITY), rather than checking protocol alone.
+
+Limitations and test requirements:
+- This is reachability-based fallback, not a latency/ranking system and not a per-server preflight test. A candidate is tested after it becomes active; if it fails, the monitor can move on to another imported distinct candidate.
+- The implementation cannot test profiles that have not actually been imported. The nine catalog labels are not nine received credentials. The complete raw source JSON for all nine profiles is still not available in the repository/archive.
+- HTTPS probe availability can vary by network policy. A failure means both configured probe URLs failed through the tunnel; it does not identify whether the proxy server, DNS, route, or probe host caused the failure.
+- Device testing remains mandatory for all nine actual profiles, UDP, DNS, Wi-Fi/mobile handover, and external-VPN conflict. No live server handshake or successful failover is claimed until these tests are performed on Android.
