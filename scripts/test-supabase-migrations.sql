@@ -1,6 +1,7 @@
 -- PostgreSQL integration checks for the Snichat staging migrations.
 -- Run only against an ephemeral CI database.
 \set ON_ERROR_STOP on
+BEGIN;
 
 DO $$
 BEGIN
@@ -69,21 +70,21 @@ BEGIN
 END $$;
 
 -- Anonymous clients must not read application tables or execute auth RPCs.
-DO $$
+SET LOCAL ROLE anon;
+DO $
 BEGIN
   BEGIN
-    EXECUTE 'SET LOCAL ROLE anon';
     PERFORM 1 FROM public.snichat_users;
     RAISE EXCEPTION 'anon unexpectedly read snichat_users';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   BEGIN
     PERFORM public.snichat_auth_rate_limit('491234567890', 8, 900);
-    -- This call runs as the migration owner in this block and should succeed.
-  EXCEPTION WHEN OTHERS THEN
-    RAISE EXCEPTION 'auth rate-limit RPC failed: %', SQLERRM;
+    RAISE EXCEPTION 'anon unexpectedly executed auth rate-limit RPC';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END $$;
+END $;
+RESET ROLE;
 
 DO $$
 BEGIN
