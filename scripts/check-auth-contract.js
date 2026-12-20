@@ -18,7 +18,7 @@ has(html, /ls\(['"]auto['"],\s*['"]1['"]\)/, 'Enable automatic login after succe
 has(html, /fetch\(['"]\/auth\/verify['"]/, 'Verify saved session on app restart.');
 has(html, /if\(r\.ok\)\{enter\(x,n\);return\}/, 'Enter app automatically when saved session is valid.');
 has(html, /catch\(\)=>showSessionRetry/, 'Network failure must not clear the saved session.');
-has(server, /const validPhone=m=>\/\^\\d\{7,15\\}\$\//, 'Server must validate international phone digits.');
+has(server, /const validPhone=m=>\\/\\^\\\\d\\{7,15\\}\\$\\/\\.test/, 'Server must validate international phone digits.');
 has(server, /pw\.length<10\|\|pw\.length>128/, 'Server must enforce password length.');
 has(server, /if\(user&&typeof user!=='string'\)/, 'Server must reject duplicate account registration.');
 has(server, /passwordHash\(pw,salt\)/, 'Server must hash passwords using scrypt.');
