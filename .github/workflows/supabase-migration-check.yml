@@ -5,6 +5,8 @@ on:
     paths:
       - 'scripts/**'
       - 'supabase/**'
+      - 'index.html'
+      - 'android/**'
       - 'deno.json'
       - '.github/workflows/supabase-migration-check.yml'
   push:
