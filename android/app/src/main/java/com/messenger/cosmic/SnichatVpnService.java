@@ -202,6 +202,14 @@ public final class SnichatVpnService extends VpnService {
         tunInbound.put("port", 0);
         tunInbound.put("protocol", "tun");
         tunInbound.put("settings", tunSettings);
+        JSONObject sniffing = new JSONObject();
+        sniffing.put("enabled", true);
+        JSONArray destOverride = new JSONArray();
+        destOverride.put("http");
+        destOverride.put("tls");
+        destOverride.put("quic");
+        sniffing.put("destOverride", destOverride);
+        tunInbound.put("sniffing", sniffing);
         JSONArray androidInbounds = new JSONArray();
         androidInbounds.put(tunInbound);
         root.put("inbounds", androidInbounds);
