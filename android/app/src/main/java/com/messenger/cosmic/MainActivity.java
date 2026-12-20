@@ -3,6 +3,12 @@ package com.messenger.cosmic;
 import android.Manifest;
 import android.os.Build;
 import android.app.Activity;
+import java.io.ByteArrayOutputStream;
+import android.widget.FrameLayout;
+import android.widget.Button;
+import android.view.ViewGroup;
+import android.view.Gravity;
+import android.content.ClipData;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.AlertDialog;
@@ -51,6 +57,9 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
+    private static final int VPN_IMPORT_REQUEST = 705;
+    private static final int VPN_CONSENT_REQUEST = 706;
+    private String pendingVpnProfileId;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -237,7 +246,20 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF080D20);
-        setContentView(webView);
+        FrameLayout rootLayout = new FrameLayout(this);
+        rootLayout.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Button vpnButton = new Button(this);
+        vpnButton.setText("VPN");
+        vpnButton.setAllCaps(false);
+        vpnButton.setOnClickListener(view -> showVpnMenu());
+        FrameLayout.LayoutParams vpnButtonParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        int margin = (int) (16 * getResources().getDisplayMetrics().density);
+        vpnButtonParams.setMargins(margin, margin, margin, margin);
+        rootLayout.addView(vpnButton, vpnButtonParams);
+        setContentView(rootLayout);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 703);
@@ -442,6 +464,165 @@ public class MainActivity extends Activity {
             Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             fileCallback.onReceiveValue(result);
             fileCallback = null;
+            return;
+        }
+        if (requestCode == VPN_IMPORT_REQUEST && resultCode == RESULT_OK && data != null) {
+            importSelectedAvsProfiles(data);
+            return;
+        }
+        if (requestCode == VPN_CONSENT_REQUEST) {
+            if (resultCode == RESULT_OK && pendingVpnProfileId != null) {
+                startSelectedVpnProfile(pendingVpnProfileId);
+            } else {
+                Toast.makeText(this, "Разрешение Android на VPN не получено", Toast.LENGTH_LONG).show();
+            }
+            pendingVpnProfileId = null;
+        }
+    }
+
+    private void showVpnMenu() {
+        String[] actions = {"Импортировать 9 AVS JSON", "Подключить AVS-профиль", "Отключить встроенный VPN"};
+        new AlertDialog.Builder(this)
+                .setTitle("Защищённое соединение Snichat")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) openAvsImportPicker();
+                    else if (which == 1) showStoredVpnProfiles();
+                    else {
+                        SnichatVpnLauncher.stop(this);
+                        Toast.makeText(this, "Отключение VPN запрошено", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void openAvsImportPicker() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("*/*");
+        picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"});
+        picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(picker, VPN_IMPORT_REQUEST);
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось открыть выбор JSON-файлов", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void importSelectedAvsProfiles(Intent data) {
+        new Thread(() -> {
+            try {
+                ArrayList<Uri> uris = new ArrayList<>();
+                ClipData clip = data.getClipData();
+                if (clip != null) {
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        Uri uri = clip.getItemAt(i).getUri();
+                        if (uri != null) uris.add(uri);
+                    }
+                } else if (data.getData() != null) {
+                    uris.add(data.getData());
+                }
+                if (uris.size() != SnichatAvsProfileCatalog.all().size()) {
+                    throw new IllegalArgumentException("Выбрано " + uris.size() + " файлов. Нужно выбрать ровно 9 JSON.");
+                }
+
+                java.util.LinkedHashMap<String, String> profiles = new java.util.LinkedHashMap<>();
+                for (Uri uri : uris) {
+                    String json = readProfileJson(uri);
+                    String id = SnichatAvsProfileCatalog.identifyProfileId(json);
+                    SnichatAvsProfileCatalog.validate(id, json);
+                    if (profiles.put(id, json) != null) {
+                        throw new IllegalArgumentException("Один из AVS-профилей выбран дважды");
+                    }
+                }
+                SnichatAvsProfileStore.saveCompleteAvsSet(this, profiles);
+                runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("Импорт завершён")
+                        .setMessage("Все 9 AVS-профилей проверены и сохранены в зашифрованном хранилище Android.")
+                        .setPositiveButton("Выбрать профиль", (d, w) -> showStoredVpnProfiles())
+                        .setNegativeButton("Закрыть", null)
+                        .show());
+            } catch (Exception e) {
+                String message = e.getMessage() == null ? "Не удалось импортировать AVS-профили" : e.getMessage();
+                runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("Ошибка импорта")
+                        .setMessage(message)
+                        .setPositiveButton("ОК", null)
+                        .show());
+            }
+        }, "snichat-avs-import").start();
+    }
+
+    private String readProfileJson(Uri uri) throws Exception {
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            if (input == null) throw new IllegalArgumentException("Не удалось прочитать выбранный JSON-файл");
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                total += read;
+                if (total > 2_000_000) throw new IllegalArgumentException("JSON-файл превышает лимит 2 МБ");
+                output.write(buffer, 0, read);
+            }
+            return output.toString("UTF-8");
+        }
+    }
+
+    private void showStoredVpnProfiles() {
+        java.util.List<String> stored = SnichatVpnProfileStore.labels(this);
+        ArrayList<SnichatAvsProfileCatalog.Entry> available = new ArrayList<>();
+        for (SnichatAvsProfileCatalog.Entry entry : SnichatAvsProfileCatalog.all()) {
+            if (stored.contains(entry.label)) available.add(entry);
+        }
+        if (available.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Профили не импортированы")
+                    .setMessage("Сначала выбери все 9 AVS JSON-файлов через пункт «Импортировать».")
+                    .setPositiveButton("Импортировать", (d, w) -> openAvsImportPicker())
+                    .setNegativeButton("Закрыть", null)
+                    .show();
+            return;
+        }
+        String[] labels = new String[available.size()];
+        for (int i = 0; i < available.size(); i++) labels[i] = available.get(i).label;
+        new AlertDialog.Builder(this)
+                .setTitle("Выбери AVS-сервер")
+                .setItems(labels, (dialog, which) -> requestVpnStart(available.get(which).id))
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void requestVpnStart(String profileId) {
+        ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network active = manager == null ? null : manager.getActiveNetwork();
+        NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
+        if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Другой VPN уже включён")
+                    .setMessage("Android разрешает только один активный VPN. Snichat не будет отключать или заменять уже работающий VPN.")
+                    .setPositiveButton("Понятно", null)
+                    .show();
+            return;
+        }
+        try {
+            Intent consent = SnichatVpnLauncher.prepareConsent(this);
+            pendingVpnProfileId = profileId;
+            if (consent != null) startActivityForResult(consent, VPN_CONSENT_REQUEST);
+            else startSelectedVpnProfile(profileId);
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось подготовить VPN: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startSelectedVpnProfile(String profileId) {
+        try {
+            SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
+            if (entry == null) throw new IllegalArgumentException("Неизвестный AVS-профиль");
+            SnichatVpnLauncher.startStoredProfile(this, entry.label);
+            Toast.makeText(this, "Запуск профиля: " + entry.label, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось запустить VPN: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
