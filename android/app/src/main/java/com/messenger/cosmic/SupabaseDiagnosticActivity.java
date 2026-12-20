@@ -62,7 +62,13 @@ public class SupabaseDiagnosticActivity extends Activity {
         {"K2 Cloud Compute API Moscow", "https://ec2.ru-msk.k2.cloud/"},
         {"K2 Cloud PaaS API Moscow", "https://paas.ru-msk.k2.cloud/"},
         {"K2 Cloud Object Storage Moscow", "https://s3.ru-msk.k2.cloud/"},
-        {"K2 Cloud DNS API", "https://route53.k2.cloud/"}
+        {"K2 Cloud DNS API", "https://route53.k2.cloud/"},
+        {"REG.RU Cloud API", "https://api.cloudvps.reg.ru/v1"},
+        {"Beget API", "https://api.beget.com/api/user/getAccountInfo"},
+        {"Beget Cloud platform", "https://beget.com/cloud"},
+        {"Layero platform", "https://layero.ru/"},
+        {"Layero documentation", "https://docs.layero.ru/"},
+        {"VDS.RENT platform", "https://vds.rent/"},
     };
 
     private TextView resultView;
