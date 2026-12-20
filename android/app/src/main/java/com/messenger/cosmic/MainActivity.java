@@ -23,6 +23,14 @@ import org.json.JSONObject;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -48,6 +56,9 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
+    private static final String SESSION_KEY_ALIAS = "snichat_device_session_v1";
+    private static final String SESSION_PREFS = "snichat_secure_session";
+    private static final String SESSION_PAYLOAD_KEY = "encrypted_payload";
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -66,6 +77,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getFcmToken() {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
+        @JavascriptInterface public String getSecureSession() {
+            return readSecureSession();
+        }
+        @JavascriptInterface public boolean saveSecureSession(String payload) {
+            return writeSecureSession(payload);
+        }
+        @JavascriptInterface public boolean clearSecureSession() {
+            return getSharedPreferences(SESSION_PREFS, MODE_PRIVATE).edit().clear().commit();
+        }
         @JavascriptInterface public void retryConnection() {
             runOnUiThread(() -> {
                 if (webView != null) webView.loadUrl(APP_URL);
@@ -77,6 +97,60 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void saveIncomingPhotoToGallery(String photoUrl, String photoId) {
             if (photoId == null || photoId.trim().isEmpty()) return;
             new Thread(() -> savePhotoToMediaStore(photoUrl, photoId, false), "snichat-auto-photo-save").start();
+        }
+    }
+
+    private SecretKey getOrCreateSessionKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        if (keyStore.containsAlias(SESSION_KEY_ALIAS)) {
+            return (SecretKey) keyStore.getKey(SESSION_KEY_ALIAS, null);
+        }
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(
+                SESSION_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build());
+        return generator.generateKey();
+    }
+
+    private String readSecureSession() {
+        try {
+            String encoded = getSharedPreferences(SESSION_PREFS, MODE_PRIVATE)
+                    .getString(SESSION_PAYLOAD_KEY, "");
+            if (encoded == null || encoded.isEmpty()) return "{}";
+            byte[] packed = Base64.decode(encoded, Base64.NO_WRAP);
+            if (packed.length <= 12) return "{}";
+            byte[] iv = java.util.Arrays.copyOfRange(packed, 0, 12);
+            byte[] ciphertext = java.util.Arrays.copyOfRange(packed, 12, packed.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSessionKey(), new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(ciphertext), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            getSharedPreferences(SESSION_PREFS, MODE_PRIVATE).edit().remove(SESSION_PAYLOAD_KEY).commit();
+            return "{}";
+        }
+    }
+
+    private boolean writeSecureSession(String payload) {
+        try {
+            if (payload == null || payload.length() > 16384) return false;
+            new JSONObject(payload);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSessionKey());
+            byte[] iv = cipher.getIV();
+            byte[] ciphertext = cipher.doFinal(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            byte[] packed = new byte[iv.length + ciphertext.length];
+            System.arraycopy(iv, 0, packed, 0, iv.length);
+            System.arraycopy(ciphertext, 0, packed, iv.length, ciphertext.length);
+            String encoded = Base64.encodeToString(packed, Base64.NO_WRAP);
+            return getSharedPreferences(SESSION_PREFS, MODE_PRIVATE).edit()
+                    .putString(SESSION_PAYLOAD_KEY, encoded).commit();
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -209,6 +283,16 @@ public class MainActivity extends Activity {
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
+    private boolean isTrustedAppUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && "messenger-ovzp.onrender.com".equalsIgnoreCase(uri.getHost());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -297,12 +381,12 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url != null && url.startsWith(APP_URL)) refreshFcmToken();
+                if (isTrustedAppUrl(url)) refreshFcmToken();
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("messenger-ovzp.onrender.com".equalsIgnoreCase(uri.getHost())) return false;
+                if (isTrustedAppUrl(uri.toString())) return false;
                 if ("https".equalsIgnoreCase(uri.getScheme()) || "mailto".equalsIgnoreCase(uri.getScheme())) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
                     return true;
