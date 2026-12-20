@@ -1,5 +1,5 @@
 const UPSTREAM_ORIGIN = "https://messenger-ovzp.onrender.com";
-const FRONTEND_BASE = "https://raw.githubusercontent.com/cheklist95-beep/messenger/98da34b4910da2117fa9ec717117404dfc452777";
+const FRONTEND_BASE = "https://raw.githubusercontent.com/cheklist95-beep/messenger/4eea5967e0c171804db0de9c290681d1def5a906";
 const HEALTH_PATH = "/__snichat_gateway_health";
 const FRONTEND_FILES = new Map([
   ["/", "/index.html"],
