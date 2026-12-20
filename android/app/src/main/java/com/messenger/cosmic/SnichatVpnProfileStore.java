@@ -65,7 +65,7 @@ public final class SnichatVpnProfileStore {
     }
 
     /**
-     * Validates and stores the complete six-profile AVS set.
+     * Validates and stores the complete nine-profile AVS set.
      * Existing entries are restored if any encrypted write fails.
      */
     public static synchronized void saveCompleteAvsSet(Context context, Map<String, String> profilesById) throws Exception {
