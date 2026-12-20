@@ -76,8 +76,8 @@ async function issueSession(phone: string, credential: Record<string, unknown>, 
     ? credential.tokenHashes.filter((v): v is string => typeof v === "string")
     : [];
   hashes.push(await sha256(token));
-  const next = { ...credential, tokenHash: undefined, tokenHashes: hashes.slice(-20), lastLogin: Date.now() };
-  delete next.tokenHash;
+  const { tokenHash: _oldTokenHash, ...base } = credential;
+  const next = { ...base, tokenHashes: hashes.slice(-20), lastLogin: Date.now() };
   await db("snichat_users?phone=eq." + encodeURIComponent(phone), {
     method: "PATCH",
     headers: { Prefer: "return=minimal" },
@@ -111,8 +111,8 @@ Deno.serve(async (request: Request) => {
       const hashes = Array.isArray(credential.tokenHashes)
         ? credential.tokenHashes.filter((v): v is string => typeof v === "string" && v !== hash)
         : [];
-      const next = { ...credential, tokenHashes: hashes };
-      delete next.tokenHash;
+      const { tokenHash: _oldTokenHash, ...base } = credential;
+      const next = { ...base, tokenHashes: hashes };
       await db("snichat_users?phone=eq." + encodeURIComponent(phone), {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
