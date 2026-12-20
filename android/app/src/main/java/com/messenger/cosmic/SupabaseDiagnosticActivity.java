@@ -43,7 +43,16 @@ public class SupabaseDiagnosticActivity extends Activity {
         {"RuStore Public API (new)", "https://public-api-m.rustore.ru/"},
         {"RuStore Push API (new)", "https://vkpns-dg.rustore.ru/"},
         {"RuStore Universal Push API", "https://vkpns-universal.rustore.ru/"},
-        {"RuStore Push API (legacy)", "https://vkpns.rustore.ru/"}
+        {"RuStore Push API (legacy)", "https://vkpns.rustore.ru/"},
+        {"Cloud.ru main site", "https://cloud.ru/"},
+        {"Cloud.ru IAM API", "https://iam.api.cloud.ru/"},
+        {"Cloud.ru Compute API", "https://compute.api.cloud.ru/"},
+        {"Cloud.ru Resource Manager API", "https://resource-manager.api.cloud.ru/"},
+        {"Selectel main site", "https://selectel.ru/"},
+        {"Selectel API", "https://api.selectel.ru/"},
+        {"Selectel Identity API", "https://cloud.api.selcloud.ru/identity/v3/"},
+        {"Timeweb Cloud main site", "https://timeweb.cloud/"},
+        {"Timeweb Cloud API", "https://api.timeweb.cloud/api/v1/"}
     };
 
     private TextView resultView;
