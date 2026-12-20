@@ -62,8 +62,8 @@ Deno.serve(async (request: Request) => {
     const me = String(b.me ?? "");
     const tok = String(b.tok ?? "");
     const id = String(b.id ?? "").slice(0, 40);
-    const text = typeof b.text === "string" ? b.text.slice(0, groupId ? 1000 : 4000) : "";
     const groupId = String(b.groupId ?? "");
+    const text = typeof b.text === "string" ? b.text.slice(0, groupId ? 1000 : 4000) : "";
     const to = String(b.to ?? "");
     const isGroup = Boolean(groupId);
     if (!phoneOk(me) || tok.length < 32 || !id || (!text.trim() && !b.photoId && !b.videoId && !b.audioId)) {
