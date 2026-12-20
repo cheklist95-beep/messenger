@@ -6,3 +6,6 @@ verify_jwt = false
 [functions.send-message]
 verify_jwt = false
 
+[functions.sync-inbox]
+verify_jwt = false
+
