@@ -526,12 +526,10 @@ public class MainActivity extends Activity {
         if (requestCode == VPN_CONSENT_REQUEST) {
             if (resultCode == RESULT_OK && pendingVpnProfileId != null) {
                 startSelectedVpnProfile(pendingVpnProfileId);
-                if (vpnRecoveryInProgress) {
-                    webView.postDelayed(() -> {
-                        vpnRecoveryInProgress = false;
-                        if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
-                    }, 5000L);
-                }
+                webView.postDelayed(() -> {
+                    vpnRecoveryInProgress = false;
+                    if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
+                }, 2500L);
             } else {
                 vpnRecoveryInProgress = false;
                 Toast.makeText(this, "Разрешение Android на VPN не получено", Toast.LENGTH_LONG).show();
