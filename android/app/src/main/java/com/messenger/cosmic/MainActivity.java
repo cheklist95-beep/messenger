@@ -132,64 +132,72 @@ public class MainActivity extends Activity {
      */
     private void bootstrapVpnProfileAsync() {
         new Thread(() -> {
-            HttpURLConnection connection = null;
-            try {
-                String endpoint = Uri.parse(APP_URL).buildUpon()
-                        .appendPath("vpn").appendPath("profiles").build().toString();
-                connection = (HttpURLConnection) new URL(endpoint).openConnection();
-                connection.setRequestMethod("POST");
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(12000);
-                connection.setUseCaches(false);
-                connection.setInstanceFollowRedirects(false);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json");
-                connection.setRequestProperty("Accept", "application/json");
-                connection.setRequestProperty("Cache-Control", "no-store");
-                connection.setRequestProperty("X-Snichat-Install-ID", getOrCreateBootstrapInstallId());
-                byte[] requestBody = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                connection.setFixedLengthStreamingMode(requestBody.length);
-                try (OutputStream out = connection.getOutputStream()) {
-                    out.write(requestBody);
-                    out.flush();
+            for (int attempt = 1; attempt <= 6; attempt++) {
+                HttpURLConnection connection = null;
+                try {
+                    String endpoint = Uri.parse(APP_URL).buildUpon()
+                            .appendPath("vpn").appendPath("profiles").build().toString();
+                    connection = (HttpURLConnection) new URL(endpoint).openConnection();
+                    connection.setRequestMethod("POST");
+                    connection.setConnectTimeout(12000);
+                    connection.setReadTimeout(12000);
+                    connection.setUseCaches(false);
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type", "application/json");
+                    connection.setRequestProperty("Accept", "application/json");
+                    connection.setRequestProperty("Cache-Control", "no-store");
+                    connection.setRequestProperty("X-Snichat-Install-ID", getOrCreateBootstrapInstallId());
+                    byte[] requestBody = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    connection.setFixedLengthStreamingMode(requestBody.length);
+                    try (OutputStream out = connection.getOutputStream()) {
+                        out.write(requestBody);
+                        out.flush();
+                    }
+                    int status = connection.getResponseCode();
+                    if (status == HttpURLConnection.HTTP_OK) {
+                        try (InputStream in = connection.getInputStream();
+                             ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                            byte[] buffer = new byte[8192];
+                            int count;
+                            while ((count = in.read(buffer)) != -1) {
+                                if (bytes.size() + count > 512 * 1024) {
+                                    throw new IllegalStateException("VPN bootstrap response is too large");
+                                }
+                                bytes.write(buffer, 0, count);
+                            }
+                            JSONObject response = new JSONObject(bytes.toString("UTF-8"));
+                            JSONObject profiles = response.optJSONObject("profiles");
+                            JSONObject profile = profiles == null ? null : profiles.optJSONObject("de_lte_2");
+                            if (profile == null) throw new IllegalArgumentException("VPN profile missing from bootstrap response");
+                            String profileJson = profile.toString();
+                            SnichatAvsProfileCatalog.validate("de_lte_2", profileJson);
+                            SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find("de_lte_2");
+                            if (entry == null) throw new IllegalStateException("VPN profile catalog entry missing");
+                            if (!SnichatVpnLauncher.hasStoredProfile(this, entry.label)) {
+                                SnichatVpnProfileStore.save(this, entry.label, profileJson);
+                            }
+                            android.content.SharedPreferences prefs =
+                                    getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+                            if (prefs.getString("last_profile_id", "").isEmpty()) {
+                                prefs.edit().putString("last_profile_id", "de_lte_2").apply();
+                            }
+                            Log.i("Snichat", "VPN bootstrap profile stored in Android Keystore");
+                            return;
+                        }
+                    }
+                    Log.w("Snichat", "VPN profile bootstrap returned HTTP " + status + " (attempt " + attempt + "/6)");
+                } catch (Exception e) {
+                    Log.w("Snichat", "VPN profile bootstrap failed (attempt " + attempt + "/6): " + e.getClass().getSimpleName());
+                } finally {
+                    if (connection != null) connection.disconnect();
                 }
-                int status = connection.getResponseCode();
-                if (status != HttpURLConnection.HTTP_OK) {
-                    android.util.Log.w("Snichat", "VPN profile bootstrap returned HTTP " + status);
+                try {
+                    Thread.sleep(Math.min(30000L, 2000L * attempt));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
                     return;
                 }
-                try (InputStream in = connection.getInputStream();
-                     ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-                    byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = in.read(buffer)) != -1) {
-                        if (bytes.size() + count > 512 * 1024) {
-                            throw new IllegalStateException("VPN bootstrap response is too large");
-                        }
-                        bytes.write(buffer, 0, count);
-                    }
-                    JSONObject response = new JSONObject(bytes.toString("UTF-8"));
-                    JSONObject profiles = response.optJSONObject("profiles");
-                    JSONObject profile = profiles == null ? null : profiles.optJSONObject("de_lte_2");
-                    if (profile == null) throw new IllegalArgumentException("VPN profile missing from bootstrap response");
-                    String profileJson = profile.toString();
-                    SnichatAvsProfileCatalog.validate("de_lte_2", profileJson);
-                    SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find("de_lte_2");
-                    if (entry == null) throw new IllegalStateException("VPN profile catalog entry missing");
-                    if (!SnichatVpnLauncher.hasStoredProfile(this, entry.label)) {
-                        SnichatVpnProfileStore.save(this, entry.label, profileJson);
-                    }
-                    android.content.SharedPreferences prefs =
-                            getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
-                    if (prefs.getString("last_profile_id", "").isEmpty()) {
-                        prefs.edit().putString("last_profile_id", "de_lte_2").apply();
-                    }
-                    Log.i("Snichat", "VPN bootstrap profile stored in Android Keystore");
-                }
-            } catch (Exception e) {
-                Log.w("Snichat", "VPN profile bootstrap failed: " + e.getClass().getSimpleName());
-            } finally {
-                if (connection != null) connection.disconnect();
             }
         }, "snichat-vpn-bootstrap").start();
     }
