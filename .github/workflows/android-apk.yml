@@ -6,6 +6,7 @@ on:
     paths:
       - 'android/**'
       - '.github/workflows/android-apk.yml'
+      - 'cloudflare-proxy/**'
 
 concurrency:
   group: snichat-android-${{ github.ref }}
@@ -16,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SNICHAT_KEYSTORE_BASE64: ${{ secrets.SNICHAT_KEYSTORE_BASE64 }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SNICHAT_EDGE_URL: ${{ vars.SNICHAT_EDGE_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,10 +34,79 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify production VPN bootstrap contract
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 4 --retry-delay 5 \
+            -X POST "https://messenger-ovzp.onrender.com/vpn/profiles" \
+            -H "Content-Type: application/json" \
+            -H "Cache-Control: no-cache" \
+            --data '{}' -o /tmp/snichat-vpn-profile.json
+          node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/snichat-vpn-profile.json","utf8"));if(!d||!d.profiles||!d.profiles.de_lte_2)process.exit(1);console.log("Production VPN bootstrap: profile contract OK; payload not printed.");'
+          rm -f /tmp/snichat-vpn-profile.json
+
+      - name: Checkout pinned Android Xray wrapper
+        uses: actions/checkout@v4
+        with:
+          repository: 2dust/AndroidLibXrayLite
+          ref: 2588aa7d8eb8879a05ba98f263d13faf4facdaf1
+          path: engine
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.0"
+          cache: true
+          cache-dependency-path: engine/go.sum
+
+      - name: Install Android NDK
+        run: |
+          sdkmanager "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install pinned gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          gomobile init
+
+      - name: Build Xray AAR and link it into Snichat
+        working-directory: engine
+        run: |
+          go mod download
+          gomobile bind -v -androidapi 24 -trimpath -ldflags="-s -w -buildid= -checklinkname=0" -o ../libv2ray.aar ./
+          test -s ../libv2ray.aar
+          mkdir -p ../android/app/libs
+          cp ../libv2ray.aar ../android/app/libs/libv2ray.aar
+          sha256sum ../libv2ray.aar
+
+      - name: Deploy independent Cloudflare edge bootstrap
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: cloudflare-proxy
+        run: |
+          set -o pipefail
+          npx --yes wrangler@4 deploy --config wrangler.toml 2>&1 | tee /tmp/snichat-wrangler.log
+          EDGE_URL="$(grep -Eo 'https://snichat-edge\.[a-zA-Z0-9-]+\.workers\.dev' /tmp/snichat-wrangler.log | tail -n 1)"
+          if [ -z "$EDGE_URL" ]; then
+            echo "Cloudflare deploy completed but workers.dev URL was not detected. Set repository variable SNICHAT_EDGE_URL to the deployed HTTPS origin."
+            exit 1
+          fi
+          echo "SNICHAT_EDGE_URL=$EDGE_URL/" >> "$GITHUB_ENV"
+          echo "Deployed edge origin: $EDGE_URL"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Report app origin fallback
+        if: ${{ env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == '' }}
+        run: |
+          if [ -n "$SNICHAT_EDGE_URL" ]; then
+            echo "Using configured SNICHAT_EDGE_URL."
+          else
+            echo "::warning::Cloudflare credentials are not configured; this build will use the Render origin and cannot bootstrap through an independent edge if Render is blocked."
+          fi
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: android
