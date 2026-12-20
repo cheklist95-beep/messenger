@@ -30,6 +30,17 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify production VPN bootstrap contract
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 4 --retry-delay 5 \
+            -X POST "https://messenger-ovzp.onrender.com/vpn/profiles" \
+            -H "Content-Type: application/json" \
+            -H "Cache-Control: no-cache" \
+            --data '{}' -o /tmp/snichat-vpn-profile.json
+          node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/snichat-vpn-profile.json","utf8"));if(!d||!d.profiles||!d.profiles.de_lte_2)process.exit(1);console.log("Production VPN bootstrap: profile contract OK; payload not printed.");'
+          rm -f /tmp/snichat-vpn-profile.json
+
       - name: Checkout pinned Android Xray wrapper
         uses: actions/checkout@v4
         with:
