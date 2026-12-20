@@ -34,5 +34,5 @@ jobs:
           fi
           for fn in health send-message sync-inbox chat-actions contacts-profile group-actions media-actions auth-actions push-actions push-delivery; do
             echo "Deploying $fn"
-            supabase functions deploy "$fn" --project-ref thlbgbmyaeuqpcikexsv
+            supabase functions deploy "$fn" --project-ref thlbgbmyaeuqpcikexsv --yes
           done
