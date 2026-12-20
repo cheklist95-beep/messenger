@@ -52,6 +52,7 @@ jobs:
         run: |
           test -s supabase/migrations/0001_snichat_staging.sql
           test -s supabase/migrations/20261220000200_auth_atomicity.sql
+          test -s supabase/migrations/20261220000300_atomic_push_registration.sql
           test -s supabase/functions/push-actions/index.ts
           test -s supabase/functions/push-delivery/index.ts
           test -s snichat-config.js
