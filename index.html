@@ -538,7 +538,7 @@ function edgeRequest(path,payload={},method='POST'){
   return fetch(configured+'/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 }
 const api=(p,b)=>edgeRequest(p,Object.assign({me,tok:tok()},b)).then(async r=>{if(r.status===403&&me){let invalid=false;try{const d=await r.clone().json();invalid=d&&(d.error==='Сессия недействительна'||d.error==='invalid_session')}catch(_){}if(invalid)expireAuth()}return r});
-const inflight={};let relayTimer=null,relayBusy=false;
+const inflight={};let relayTimer=null,relayBusy=false,es=null,esTimer=null;
 async function relaySend(p,m){
   if(st.blocked&&st.blocked[p])return;
   if(inflight[m.id])return;inflight[m.id]=1;
@@ -574,10 +574,32 @@ async function pollInbox(){
 }
 function startRelay(){
   if(!me)return;
+  if(!String(window.SNICHAT_EDGE_BASE||'').trim()){
+    startLegacyRelay();
+    return;
+  }
+  if(es){try{es.close()}catch(_){}es=null}
+  clearTimeout(esTimer);
   if(relayTimer)clearInterval(relayTimer);
   status='подключение к серверу...';setStatus();
   pollInbox();
   relayTimer=setInterval(()=>{if(!document.hidden)pollInbox()},4000);
+}
+function startLegacyRelay(){
+  if(es){try{es.close()}catch(_){}es=null}
+  clearTimeout(esTimer);
+  if(!me)return;
+  try{
+    const cur=es=new EventSource('/stream?me='+encodeURIComponent(me)+'&tok='+encodeURIComponent(tok()));
+    cur.addEventListener('d',ev=>{try{const d=JSON.parse(ev.data);const m=list_(String(d.phone)).find(x=>x.id===d.id);if(m&&m.st!=='read'){m.st='delivered';save();refresh(String(d.phone))}}catch(_){}});
+    cur.addEventListener('r',ev=>{try{const d=JSON.parse(ev.data);(d.ids||[]).forEach(id=>{const m=list_(String(d.phone)).find(x=>x.id===id);if(m)m.st='read'});save();refresh(String(d.phone))}catch(_){}});
+    const applyMessageChange=(d,deleted)=>{const key=String(d.chat||'');const target=list_(key).find(m=>String(m.id)===String(d.id)&&String(m.from)===String(d.from));if(!target)return;if(deleted){target.deleted=true;target.text=''}else{target.text=String(d.text||'');target.edited=true}save();if(view.t==='chat'&&view.p===key)refresh(key)};
+    cur.addEventListener('e',ev=>{try{applyMessageChange(JSON.parse(ev.data),false)}catch(_){}});
+    cur.addEventListener('x',ev=>{try{applyMessageChange(JSON.parse(ev.data),true)}catch(_){}});
+    cur.addEventListener('m',ev=>{try{const d=JSON.parse(ev.data);if(d.groupId){const key='g:'+String(d.groupId);ingestGroup(key,d);refresh(key);api('/ack',{ids:[d.id],from:String(d.from),groupId:String(d.groupId)}).catch(()=>{})}else{ingest(String(d.from),d.id,d.text,d.ts,d.name,d.photoId,d.audioId,d.replyTo,d.videoId);refresh(String(d.from));api('/ack',{ids:[d.id],from:String(d.from)}).catch(()=>{})}}catch(_){}});
+    cur.onopen=()=>{if(es===cur){status='онлайн';setStatus();flushAll()}};
+    cur.onerror=()=>{if(es===cur){status='нет связи с сервером, переподключение...';setStatus();try{cur.close()}catch(_){}esTimer=setTimeout(startLegacyRelay,4000)}};
+  }catch(_){esTimer=setTimeout(startLegacyRelay,8000)}
 }
 function ingestGroup(key,d){
   const id=String(d.groupId||'');if(!id)return;
@@ -1216,7 +1238,7 @@ function fillChat(){
   if(messages.some(m=>m.st==='pending'))frag.append(el('div','day','⏳ Нет интернета — отправим, как только появится связь'));
   box.textContent='';box.append(frag);markRead(p);box.scrollTop=box.scrollHeight;
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(!relayTimer)startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){if(String(window.SNICHAT_EDGE_BASE||'').trim()?!relayTimer:(!es||es.readyState===2))startRelay();api('/presence',{}).catch(()=>{});if(view.t==='chat')loadPresence(view.p);flushAll()}});
 window.addEventListener('online',()=>{if(me){startRelay();flushAll()}});
 function showSessionRetry(message){app.textContent='';const w=el('div','login');w.append(el('div','logo','💬'),el('h1','','Мессенджер'),el('div','sub',message),el('div','note','Проверьте интернет и попробуйте ещё раз.'));const retry=el('button','btn','Повторить подключение');retry.onclick=()=>location.reload();w.append(retry);app.append(w)}
 applyTheme();
@@ -1224,7 +1246,7 @@ applyTheme();
 // На другом устройстве токена нет, поэтому потребуется номер и пароль.
 (function(){const x=ls('me'),n=ls('nm'),saved=ls('tok');if(x&&n&&saved&&ls('auto')==='1'){
   edgeRequest('/auth/verify',{me:x,tok:saved})
-    .then(async r=>{if(r.ok){enter(x,n);return}let d={};try{d=await r.json()}catch(_){}if(r.status===403&&d.error==='Сессия недействительна'){ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');return}showSessionRetry('Сервер временно не подтвердил вход. Сохранённая сессия не удалена.');})
+    .then(async r=>{if(r.ok){enter(x,n);return}let d={};try{d=await r.json()}catch(_){}if(r.status===403&&(d.error==='Сессия недействительна'||d.error==='invalid_session')){ls('tok',null);ls('auto','0');login('Сессия недействительна. Войдите снова.');return}showSessionRetry('Сервер временно не подтвердил вход. Сохранённая сессия не удалена.');})
     .catch(()=>showSessionRetry('Нет связи с сервером. Сохранённый вход не удалён.'));
 
 }else login()})();
