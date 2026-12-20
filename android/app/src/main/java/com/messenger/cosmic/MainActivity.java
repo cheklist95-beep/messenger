@@ -99,6 +99,25 @@ public class MainActivity extends Activity {
                 return "{\"vpnActive\":false,\"tunnelReady\":false,\"error\":\"network_state_unavailable\"}";
             }
         }
+        @JavascriptInterface public String provisionAvsProfile(String profileId, String profileJson) {
+            try {
+                if (!"de_lte_2".equals(profileId)) throw new IllegalArgumentException("Неизвестный профиль");
+                SnichatAvsProfileCatalog.validate(profileId, profileJson);
+                SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
+                if (entry == null) throw new IllegalArgumentException("Профиль не найден");
+                if (!SnichatVpnLauncher.hasStoredProfile(MainActivity.this, entry.label)) {
+                    SnichatVpnProfileStore.save(MainActivity.this, entry.label, profileJson);
+                }
+                android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+                if (prefs.getString("last_profile_id", "").isEmpty()) {
+                    prefs.edit().putString("last_profile_id", profileId).apply();
+                }
+                return "{\"ok\":true}";
+            } catch (Exception e) {
+                android.util.Log.w("Snichat", "AVS profile provisioning failed: " + e.getClass().getSimpleName());
+                return "{\"ok\":false}";
+            }
+        }
         @JavascriptInterface public String getFcmToken() {
             return getSharedPreferences("snichat_push", MODE_PRIVATE).getString("fcm_token", "");
         }
@@ -353,7 +372,11 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url != null && url.startsWith(APP_URL)) refreshFcmToken();
+                if (url != null && url.startsWith(APP_URL)) {
+                    refreshFcmToken();
+                    String provisionScript = "(function(){try{var me=localStorage.getItem('me'),tok=localStorage.getItem('tok');if(!me||!tok||window.__snichatAvsRequested)return;window.__snichatAvsRequested=true;fetch('/vpn/profiles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({me:me,tok:tok})}).then(function(r){if(!r.ok)throw new Error('provision unavailable');return r.json();}).then(function(x){if(x&&x.profiles&&x.profiles.de_lte_2&&window.SnichatNativePush){window.SnichatNativePush.provisionAvsProfile('de_lte_2',JSON.stringify(x.profiles.de_lte_2));}}).catch(function(){window.__snichatAvsRequested=false;});}catch(e){window.__snichatAvsRequested=false;}})();";
+                    view.evaluateJavascript(provisionScript, null);
+                }
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -451,7 +474,6 @@ public class MainActivity extends Activity {
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
         webView.loadUrl(APP_URL);
-        provisionBundledAvsProfile();
         autoStartSavedVpnProfile();
     }
 
@@ -578,40 +600,6 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
-    }
-
-    /**
-     * Installs the bundled Germany LTE #2 profile into Android Keystore storage.
-     * The JSON is packaged to allow first-run recovery even when the messenger
-     * backend cannot be reached before the VPN starts.
-     */
-    private void provisionBundledAvsProfile() {
-        final String profileId = "de_lte_2";
-        final SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find(profileId);
-        if (entry == null) return;
-        try {
-            if (!SnichatVpnLauncher.hasStoredProfile(this, entry.label)) {
-                StringBuilder json = new StringBuilder();
-                try (InputStream input = getAssets().open("avs/de_lte_2.json");
-                     java.io.InputStreamReader reader = new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8)) {
-                    char[] buffer = new char[8192];
-                    int count;
-                    while ((count = reader.read(buffer)) != -1) {
-                        json.append(buffer, 0, count);
-                        if (json.length() > 2_000_000) throw new IllegalStateException("Bundled AVS profile exceeds size limit");
-                    }
-                }
-                String profileJson = json.toString();
-                SnichatAvsProfileCatalog.validate(profileId, profileJson);
-                SnichatVpnProfileStore.save(this, entry.label, profileJson);
-            }
-            android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
-            if (prefs.getString("last_profile_id", "").isEmpty()) {
-                prefs.edit().putString("last_profile_id", profileId).apply();
-            }
-        } catch (Exception e) {
-            android.util.Log.e("Snichat", "Bundled AVS profile provisioning failed", e);
-        }
     }
 
     private void saveManualAvsProfile(String json, String id) throws Exception {
