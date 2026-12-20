@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Inventory of the nine AVS Xray exports supplied in this conversation. */
+/** Expected identities for the nine AVS Xray profiles; labels do not imply JSON payload availability. */
 public final class SnichatAvsProfileCatalog {
     public static final class Entry {
         public final String id;
