@@ -6,7 +6,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.net.ConnectivityManager;
-import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.VpnService;
@@ -102,13 +101,10 @@ public final class SnichatVpnService extends VpnService {
                     throw new IllegalStateException("Другой VPN уже активен; Snichat не будет его заменять");
                 }
 
-                LinkProperties link = cm == null || active == null ? null : cm.getLinkProperties(active);
-                String physicalInterface = link == null ? null : link.getInterfaceName();
-                if (physicalInterface == null || physicalInterface.trim().isEmpty()) {
-                    throw new IllegalStateException("Не удалось определить физический сетевой интерфейс");
-                }
-
-                String config = prepareTunConfig(sourceConfig, physicalInterface);
+                // Do not pin the tunnel to the interface seen at startup: Android may
+                // switch between Wi-Fi and cellular while Snichat remains running.
+                // Xray's "auto" binding resolves the current physical network per dial.
+                String config = prepareTunConfig(sourceConfig);
                 Builder builder = new Builder()
                         .setSession("Snichat")
                         .setMtu(1500)
@@ -171,7 +167,7 @@ public final class SnichatVpnService extends VpnService {
         }
     }
 
-    private String prepareTunConfig(String source, String physicalInterface) throws Exception {
+    private String prepareTunConfig(String source) throws Exception {
         JSONObject root = new JSONObject(source);
 
         // AVS exports are desktop profiles with local SOCKS/HTTP listeners. Android
@@ -199,7 +195,7 @@ public final class SnichatVpnService extends VpnService {
         JSONObject tunSettings = new JSONObject();
         tunSettings.put("name", "snichat0");
         tunSettings.put("mtu", 1500);
-        tunSettings.put("autoOutboundsInterface", physicalInterface);
+        tunSettings.put("autoOutboundsInterface", "auto");
 
         JSONObject tunInbound = new JSONObject();
         tunInbound.put("tag", tunTag);
@@ -248,23 +244,8 @@ public final class SnichatVpnService extends VpnService {
             }
         }
 
-        // Xray binds its own upstream sockets to the physical interface. This keeps
-        // proxy connections outside the VPN route and prevents a tunnel feedback loop.
-        for (int i = 0; i < outbounds.length(); i++) {
-            JSONObject outbound = outbounds.optJSONObject(i);
-            if (outbound == null) continue;
-            String protocol = outbound.optString("protocol", "");
-            if ("blackhole".equalsIgnoreCase(protocol) || "dns".equalsIgnoreCase(protocol)) continue;
-            JSONObject stream = outbound.optJSONObject("streamSettings");
-            if (stream == null) {
-                stream = new JSONObject();
-                outbound.put("streamSettings", stream);
-            }
-            JSONObject sockopt = stream.optJSONObject("sockopt");
-            if (sockopt == null) sockopt = new JSONObject();
-            sockopt.put("interface", physicalInterface);
-            stream.put("sockopt", sockopt);
-        }
+        // autoOutboundsInterface above applies to all Xray-generated outbound
+        // connections, including DNS, without pinning them to a stale interface.
         return root.toString();
     }
 
@@ -323,33 +304,25 @@ public final class SnichatVpnService extends VpnService {
     }
 
     private boolean probeInternetThroughTunnel() {
-        // Probe the actual messenger origin first, then independent HTTPS
-        // endpoints. This prevents a generic internet check from masking a
-        // blocked or unreachable Snichat backend.
-        String[] probeUrls = {
-                BuildConfig.APP_URL,
-                "https://www.gstatic.com/generate_204",
-                "https://www.cloudflare.com/cdn-cgi/trace"
-        };
-        for (String probeUrl : probeUrls) {
-            HttpURLConnection connection = null;
-            try {
-                connection = (HttpURLConnection) new URL(probeUrl).openConnection();
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(7_000);
-                connection.setReadTimeout(7_000);
-                connection.setUseCaches(false);
-                connection.setInstanceFollowRedirects(false);
-                connection.setRequestProperty("Cache-Control", "no-cache");
-                int code = connection.getResponseCode();
-                if (code >= 200 && code < 400) return true;
-            } catch (Exception e) {
-                Log.d(TAG, "VPN connectivity probe endpoint unavailable");
-            } finally {
-                if (connection != null) connection.disconnect();
-            }
+        // Only the real Snichat origin can mark the tunnel healthy. A successful
+        // request to an unrelated public site must not hide a blocked messenger API.
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(BuildConfig.APP_URL).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(10_000);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("Cache-Control", "no-cache");
+            int code = connection.getResponseCode();
+            return code >= 200 && code < 500;
+        } catch (Exception e) {
+            Log.d(TAG, "Snichat origin probe failed: " + e.getClass().getSimpleName());
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
         }
-        return false;
     }
 
     private boolean switchToNextHealthyCandidate(long generation) {
