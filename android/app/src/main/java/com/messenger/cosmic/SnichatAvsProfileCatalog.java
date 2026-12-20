@@ -15,11 +15,15 @@ public final class SnichatAvsProfileCatalog {
         public final String id;
         public final String label;
         public final String protocol;
+        public final String transport;
+        public final String security;
 
-        private Entry(String id, String label, String protocol) {
+        private Entry(String id, String label, String protocol, String transport, String security) {
             this.id = id;
             this.label = label;
             this.protocol = protocol;
+            this.transport = transport;
+            this.security = security;
         }
     }
 
@@ -28,15 +32,15 @@ public final class SnichatAvsProfileCatalog {
 
     static {
         ArrayList<Entry> entries = new ArrayList<>();
-        entries.add(new Entry("nl_star", "🇳🇱 Нидерланды ⭐️", "vless"));
-        entries.add(new Entry("japan", "🇯🇵 Япония ⭐", "vless"));
-        entries.add(new Entry("de_lte_2", "🇩🇪 Германия LTE №2", "vless"));
-        entries.add(new Entry("de_lte_4", "🇩🇪 Германия LTE №4", "vless"));
-        entries.add(new Entry("pl_lte_3", "🇵🇱 Польша LTE №3", "vless"));
-        entries.add(new Entry("us_lte_1", "🇺🇸 США LTE №1", "vless"));
-        entries.add(new Entry("de_tls_tcp", "🇩🇪 Германия TLS", "trojan"));
-        entries.add(new Entry("de_ws", "🇩🇪 Германия WS", "trojan"));
-        entries.add(new Entry("de_xhttp", "🇩🇪 Германия XHTTP", "vless"));
+        entries.add(new Entry("nl_star", "🇳🇱 Нидерланды ⭐️", "vless", "tcp", "reality"));
+        entries.add(new Entry("japan", "🇯🇵 Япония ⭐", "vless", "tcp", "reality"));
+        entries.add(new Entry("de_lte_2", "🇩🇪 Германия LTE №2", "vless", "tcp", "reality"));
+        entries.add(new Entry("de_lte_4", "🇩🇪 Германия LTE №4", "vless", "tcp", "reality"));
+        entries.add(new Entry("pl_lte_3", "🇵🇱 Польша LTE №3", "vless", "tcp", "reality"));
+        entries.add(new Entry("us_lte_1", "🇺🇸 США LTE №1", "vless", "tcp", "reality"));
+        entries.add(new Entry("de_tls_tcp", "🇩🇪 Германия TLS", "trojan", "tcp", "tls"));
+        entries.add(new Entry("de_ws", "🇩🇪 Германия WS", "trojan", "ws", "tls"));
+        entries.add(new Entry("de_xhttp", "🇩🇪 Германия XHTTP", "vless", "xhttp", "reality"));
         ENTRIES = Collections.unmodifiableList(entries);
 
         LinkedHashMap<String, Entry> byId = new LinkedHashMap<>();
@@ -68,17 +72,25 @@ public final class SnichatAvsProfileCatalog {
             throw new IllegalArgumentException("В профиле отсутствуют outbounds: " + expected.label);
         }
 
-        boolean protocolFound = false;
+        boolean compatibleOutboundFound = false;
         for (int i = 0; i < outbounds.length(); i++) {
             JSONObject outbound = outbounds.optJSONObject(i);
-            if (outbound != null && expected.protocol.equalsIgnoreCase(outbound.optString("protocol", ""))) {
-                protocolFound = true;
+            if (outbound == null || !expected.protocol.equalsIgnoreCase(outbound.optString("protocol", ""))) continue;
+            JSONObject stream = outbound.optJSONObject("streamSettings");
+            String network = stream == null ? "tcp" : stream.optString("network", "tcp").toLowerCase(java.util.Locale.ROOT);
+            String security = stream == null ? "none" : stream.optString("security", "none").toLowerCase(java.util.Locale.ROOT);
+            boolean transportMatches = "tcp".equals(expected.transport)
+                    ? ("tcp".equals(network) || "raw".equals(network))
+                    : expected.transport.equals(network);
+            if (transportMatches && expected.security.equals(security)) {
+                compatibleOutboundFound = true;
                 break;
             }
         }
-        if (!protocolFound) {
-            throw new IllegalArgumentException(
-                    "Неверный протокол для " + expected.label + "; ожидался " + expected.protocol.toUpperCase());
+        if (!compatibleOutboundFound) {
+            throw new IllegalArgumentException("Профиль " + expected.label
+                    + " не соответствует ожидаемой связке " + expected.protocol.toUpperCase()
+                    + "/" + expected.transport.toUpperCase() + "/" + expected.security.toUpperCase());
         }
     }
 
