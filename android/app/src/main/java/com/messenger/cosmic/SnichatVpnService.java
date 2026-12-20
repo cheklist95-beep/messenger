@@ -20,6 +20,10 @@ import org.json.JSONObject;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashSet;
+import java.util.Set;
 
 import libv2ray.CoreCallbackHandler;
 import libv2ray.CoreController;
@@ -45,6 +49,8 @@ public final class SnichatVpnService extends VpnService {
     private CoreController controller;
     private android.os.ParcelFileDescriptor tunInterface;
     private volatile boolean stopping;
+    private volatile long tunnelGeneration;
+    private volatile long lastFailoverAttemptAt;
     private static volatile boolean tunnelRunning;
 
     public static boolean isTunnelRunning() { return tunnelRunning; }
@@ -148,7 +154,9 @@ public final class SnichatVpnService extends VpnService {
                 controller.startLoop(config, tunInterface.getFd());
                 // Mark the tunnel active only from Xray's startup callback; returning
                 // from startLoop alone does not prove that the engine is ready.
-                updateNotification("Запуск защищённого соединения Snichat");
+                updateNotification("Проверка защищённого соединения Snichat");
+                long generation = ++tunnelGeneration;
+                startHealthMonitor(generation);
             } catch (Exception e) {
                 Log.e(TAG, "VPN startup failed", e);
                 stopTunnelLocked();
@@ -245,6 +253,160 @@ public final class SnichatVpnService extends VpnService {
         return root.toString();
     }
 
+    /**
+     * A running Xray core is not proof of internet access. This monitor sends
+     * HTTPS probes from the Snichat process (which is included in our VPN allowlist).
+     * Three failed rounds trigger a switch to a different imported endpoint set.
+     */
+    private void startHealthMonitor(long generation) {
+        Thread monitor = new Thread(() -> {
+            int consecutiveFailures = 0;
+            while (!stopping && generation == tunnelGeneration) {
+                try { Thread.sleep(25_000L); } catch (InterruptedException e) { return; }
+                if (stopping || generation != tunnelGeneration || !tunnelRunning) return;
+                if (!hasPhysicalInternet()) continue;
+                if (probeInternetThroughTunnel()) {
+                    consecutiveFailures = 0;
+                    updateNotification("Защищённое соединение работает");
+                } else {
+                    consecutiveFailures++;
+                    Log.w(TAG, "VPN connectivity probe failed (" + consecutiveFailures + "/3)");
+                    if (consecutiveFailures >= 3) {
+                        switchToNextHealthyCandidate(generation);
+                        return;
+                    }
+                    updateNotification("Проверка соединения: повторная попытка " + consecutiveFailures + "/3");
+                }
+            }
+        }, "snichat-vpn-health");
+        monitor.setDaemon(true);
+        monitor.start();
+    }
+
+    private boolean hasPhysicalInternet() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        Network[] networks = cm.getAllNetworks();
+        for (Network network : networks) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            if (caps != null
+                    && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean probeInternetThroughTunnel() {
+        String[] probeUrls = {
+                "https://www.gstatic.com/generate_204",
+                "https://www.cloudflare.com/cdn-cgi/trace"
+        };
+        for (String probeUrl : probeUrls) {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(probeUrl).openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(7_000);
+                connection.setReadTimeout(7_000);
+                connection.setUseCaches(false);
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestProperty("Cache-Control", "no-cache");
+                int code = connection.getResponseCode();
+                if (code >= 200 && code < 300) return true;
+            } catch (Exception e) {
+                Log.d(TAG, "VPN connectivity probe endpoint unavailable: " + probeUrl);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        return false;
+    }
+
+    private void switchToNextHealthyCandidate(long generation) {
+        String nextId = null;
+        String nextLabel = null;
+        synchronized (lifecycleLock) {
+            if (stopping || generation != tunnelGeneration || controller == null) return;
+            long now = System.currentTimeMillis();
+            if (now - lastFailoverAttemptAt < 90_000L) return;
+            lastFailoverAttemptAt = now;
+
+            android.content.SharedPreferences prefs =
+                    getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+            String currentId = prefs.getString("last_profile_id", "");
+            SnichatAvsProfileCatalog.Entry current = SnichatAvsProfileCatalog.find(currentId);
+            if (current == null) return;
+
+            try {
+                String currentJson = SnichatVpnProfileStore.load(this, current.label);
+                Set<String> currentEndpoints = endpointSet(currentJson);
+                java.util.List<SnichatAvsProfileCatalog.Entry> entries = SnichatAvsProfileCatalog.all();
+                int start = 0;
+                for (int i = 0; i < entries.size(); i++) {
+                    if (entries.get(i).id.equals(currentId)) { start = i; break; }
+                }
+                for (int offset = 1; offset < entries.size(); offset++) {
+                    SnichatAvsProfileCatalog.Entry candidate = entries.get((start + offset) % entries.size());
+                    if (!SnichatVpnLauncher.hasStoredProfile(this, candidate.label)) continue;
+                    String candidateJson = SnichatVpnProfileStore.load(this, candidate.label);
+                    Set<String> candidateEndpoints = endpointSet(candidateJson);
+                    if (candidateEndpoints.isEmpty() || candidateEndpoints.equals(currentEndpoints)
+                            || currentEndpoints.containsAll(candidateEndpoints)) continue;
+                    nextId = candidate.id;
+                    nextLabel = candidate.label;
+                    break;
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Unable to evaluate imported fallback profiles", e);
+            }
+
+            if (nextId == null) {
+                updateNotification("Нет другого проверенного профиля; текущее соединение сохранено");
+                return;
+            }
+
+            // Persist only the non-secret profile ID. The JSON remains encrypted in Keystore storage.
+            prefs.edit().putString("last_profile_id", nextId).putBoolean("auto_connect", true).apply();
+            updateNotification("Связь потеряна; переключение на " + nextLabel);
+            stopTunnelLocked();
+        }
+
+        try {
+            SnichatVpnLauncher.startStoredProfile(this, nextLabel);
+        } catch (Exception e) {
+            Log.e(TAG, "Unable to start fallback profile", e);
+            updateNotification("Не удалось переключить VPN-профиль");
+        }
+    }
+
+    /** Returns endpoint host:port pairs only; never logs or persists credentials. */
+    private Set<String> endpointSet(String profileJson) throws Exception {
+        Set<String> endpoints = new HashSet<>();
+        JSONObject root = new JSONObject(profileJson);
+        JSONArray outbounds = root.optJSONArray("outbounds");
+        if (outbounds == null) return endpoints;
+        for (int i = 0; i < outbounds.length(); i++) {
+            JSONObject outbound = outbounds.optJSONObject(i);
+            if (outbound == null) continue;
+            String protocol = outbound.optString("protocol", "");
+            JSONObject settings = outbound.optJSONObject("settings");
+            if (settings == null) continue;
+            JSONArray servers = "vless".equalsIgnoreCase(protocol)
+                    ? settings.optJSONArray("vnext") : settings.optJSONArray("servers");
+            if (servers == null) continue;
+            for (int j = 0; j < servers.length(); j++) {
+                JSONObject server = servers.optJSONObject(j);
+                if (server == null) continue;
+                String address = server.optString("address", "").trim().toLowerCase(java.util.Locale.ROOT);
+                int port = server.optInt("port", 0);
+                if (!address.isEmpty() && port > 0) endpoints.add(address + ":" + port);
+            }
+        }
+        return endpoints;
+    }
+
     private boolean containsJsonString(JSONArray values, String expected) {
         for (int i = 0; i < values.length(); i++) {
             if (expected.equals(values.optString(i))) return true;
@@ -282,6 +444,7 @@ public final class SnichatVpnService extends VpnService {
 
     private void stopTunnelLocked() {
         stopping = true;
+        tunnelGeneration++;
         tunnelRunning = false;
         if (controller != null) {
             try { controller.stopLoop(); } catch (Exception e) { Log.w(TAG, "Xray stop failed", e); }
