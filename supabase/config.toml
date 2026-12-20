@@ -15,3 +15,6 @@ verify_jwt = false
 [functions.contacts-profile]
 verify_jwt = false
 
+[functions.group-actions]
+verify_jwt = false
+
