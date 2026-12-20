@@ -360,6 +360,13 @@ function ls(k,v){
   if(nativeSessionKeys.has(k)&&bridge&&typeof bridge.getSecureSession==='function'&&typeof bridge.saveSecureSession==='function'){
     try{
       let data={};try{data=JSON.parse(bridge.getSecureSession()||'{}')||{}}catch(_){}
+      if(!Object.keys(data).length){
+        const legacy={};for(const key of nativeSessionKeys){const value=localStorage.getItem(key);if(value!==null)legacy[key]=value}
+        if(Object.keys(legacy).length&&bridge.saveSecureSession(JSON.stringify(legacy))){
+          for(const key of nativeSessionKeys)localStorage.removeItem(key);
+          data=legacy;
+        }
+      }
       if(v===undefined)return data[k]===undefined?null:String(data[k]);
       if(v===null)delete data[k];else data[k]=String(v);
       return bridge.saveSecureSession(JSON.stringify(data))?v:null;
