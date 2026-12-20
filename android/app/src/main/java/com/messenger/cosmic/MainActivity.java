@@ -44,6 +44,10 @@ import android.webkit.WebViewClient;
 import android.webkit.URLUtil;
 import android.widget.EditText;
 import android.widget.Toast;
+import android.widget.TextView;
+import android.widget.FrameLayout;
+import android.view.Gravity;
+import android.graphics.Color;
 
 public class MainActivity extends Activity {
     // Mobile-network test endpoint: Cloudflare Worker forwards to the existing backend.
@@ -53,6 +57,7 @@ public class MainActivity extends Activity {
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
 
     private WebView webView;
+    private TextView nativeDiagnosticOverlay;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
@@ -250,6 +255,11 @@ public class MainActivity extends Activity {
                 "<button onclick='SnichatNativePush.retryConnection()' style='margin-top:16px;border:0;border-radius:12px;padding:14px 28px;background:#4f7cff;color:white;font-size:16px;font-weight:bold'>Повторить</button>" +
                 "</main></body></html>";
         webView.loadDataWithBaseURL(APP_URL, html, "text/html", "UTF-8", null);
+        if (nativeDiagnosticOverlay != null) {
+            nativeDiagnosticOverlay.setText("SNICHAT — ОШИБКА ЗАПУСКА\n\n" + safeDetails + "\n\nНажмите здесь, чтобы повторить загрузку.");
+            nativeDiagnosticOverlay.setVisibility(android.view.View.VISIBLE);
+            nativeDiagnosticOverlay.bringToFront();
+        }
     }
 
     @Override
@@ -257,9 +267,29 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         ensureNotificationChannel();
 
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF080D20);
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF080D20);
-        setContentView(webView);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        nativeDiagnosticOverlay = new TextView(this);
+        nativeDiagnosticOverlay.setTextColor(Color.WHITE);
+        nativeDiagnosticOverlay.setTextSize(16);
+        nativeDiagnosticOverlay.setGravity(Gravity.CENTER);
+        nativeDiagnosticOverlay.setPadding(28, 28, 28, 28);
+        nativeDiagnosticOverlay.setBackgroundColor(0xFF101A35);
+        nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+        nativeDiagnosticOverlay.setOnClickListener(v -> {
+            nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+            cancelConnectionRetry();
+            connectionRetryCount = 0;
+            startPageLoadWatchdog();
+            webView.loadUrl(APP_URL);
+        });
+        root.addView(nativeDiagnosticOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 703);
@@ -361,6 +391,7 @@ public class MainActivity extends Activity {
                         if ("true".equals(value)) {
                             cancelConnectionRetry();
                             connectionRetryCount = 0;
+                            if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
                             refreshFcmToken();
                         } else {
                             showConnectionError("Главная страница получена, но приложение не сформировало интерфейс. Возможна ошибка JavaScript или загрузки ресурсов.");
@@ -464,6 +495,7 @@ public class MainActivity extends Activity {
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
         connectionRetryCount = 0;
+        startPageLoadWatchdog();
         webView.loadUrl(APP_URL);
     }
 
