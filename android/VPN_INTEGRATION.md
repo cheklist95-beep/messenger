@@ -194,7 +194,7 @@ The pinned Android Xray wrapper has now been built successfully in GitHub Action
 Native Android groundwork has been added on this branch:
 - `SnichatVpnService` is registered as an Android `VpnService` with a foreground notification.
 - It creates an Android TUN interface with an allowlist for only `com.messenger.cosmic`.
-- It validates that the supplied Xray config contains a TUN inbound, injects the physical network interface name as `autoOutboundsInterface` to keep Xray's own upstream sockets outside the tunnel, and passes the TUN file descriptor to Xray.
+- It validates that the supplied Xray config contains a TUN inbound, injects the physical network interface name as `autoOutboundsInterface` and into each outbound's `sockopt.interface` to keep Xray's own upstream sockets outside the tunnel, and passes the TUN file descriptor to Xray.
 - It refuses to start if another VPN is already active.
 - `SnichatVpnLauncher` provides native-only consent and start/stop entry points. Profile JSON is deliberately not exposed through the WebView JavaScript bridge.
 - The app minimum SDK has been raised from 23 to 24 to match the AAR.
