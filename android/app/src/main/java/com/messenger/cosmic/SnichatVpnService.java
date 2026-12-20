@@ -173,6 +173,26 @@ public final class SnichatVpnService extends VpnService {
         if (!foundTun) {
             throw new IllegalArgumentException("Профиль не содержит поддерживаемый Xray TUN inbound");
         }
+
+        // Bind every configured outbound to the physical network. Otherwise Xray's
+        // own proxy sockets could be captured by the app-scoped VPN and loop forever.
+        JSONArray outbounds = root.optJSONArray("outbounds");
+        if (outbounds == null || outbounds.length() == 0) {
+            throw new IllegalArgumentException("В профиле отсутствуют Xray outbounds");
+        }
+        for (int i = 0; i < outbounds.length(); i++) {
+            JSONObject outbound = outbounds.optJSONObject(i);
+            if (outbound == null) continue;
+            JSONObject stream = outbound.optJSONObject("streamSettings");
+            if (stream == null) {
+                stream = new JSONObject();
+                outbound.put("streamSettings", stream);
+            }
+            JSONObject sockopt = stream.optJSONObject("sockopt");
+            if (sockopt == null) sockopt = new JSONObject();
+            sockopt.put("interface", physicalInterface);
+            stream.put("sockopt", sockopt);
+        }
         return root.toString();
     }
 
