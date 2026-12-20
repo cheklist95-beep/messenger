@@ -488,11 +488,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Always reload the app URL when Android recreates the Activity.
-        // WebView state snapshots can restore a stale login screen and skip the
-        // page's localStorage-based automatic session verification.
-        webView.loadUrl(APP_URL);
-        autoStartSavedVpnProfile();
+        // Bootstrap the VPN profile natively before loading the WebView. This
+        // avoids depending on JavaScript/page load to request the profile.
+        bootstrapVpnBeforeWebView();
     }
 
     @Override
@@ -537,6 +535,7 @@ public class MainActivity extends Activity {
             } else {
                 vpnRecoveryInProgress = false;
                 Toast.makeText(this, "Разрешение Android на VPN не получено", Toast.LENGTH_LONG).show();
+                if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
             }
             pendingVpnProfileId = null;
         }
@@ -815,6 +814,96 @@ public class MainActivity extends Activity {
             android.util.Log.e("Snichat", "Automatic VPN recovery failed", e);
             return false;
         }
+    }
+
+    /**
+     * Fetches and stores the default AVS profile before the messenger page is
+     * loaded. Android consent is requested on the UI thread after secure storage.
+     * Note: the bootstrap host must itself be reachable on the user's network.
+     */
+    private void bootstrapVpnBeforeWebView() {
+        if (SnichatVpnService.isTunnelRunning()) {
+            webView.loadUrl(APP_URL);
+            return;
+        }
+        android.content.SharedPreferences prefs = getSharedPreferences("snichat_vpn_settings", MODE_PRIVATE);
+        String savedId = prefs.getString("last_profile_id", "");
+        SnichatAvsProfileCatalog.Entry saved = SnichatAvsProfileCatalog.find(savedId);
+        if (saved != null && SnichatVpnLauncher.hasStoredProfile(this, saved.label)) {
+            ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network active = manager == null ? null : manager.getActiveNetwork();
+            NetworkCapabilities caps = manager == null || active == null ? null : manager.getNetworkCapabilities(active);
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                webView.loadUrl(APP_URL);
+                return;
+            }
+            Intent consent = SnichatVpnLauncher.prepareConsent(this);
+            if (consent != null) {
+                pendingVpnProfileId = savedId;
+                startActivityForResult(consent, VPN_CONSENT_REQUEST);
+            } else {
+                startSelectedVpnProfile(savedId);
+                webView.loadUrl(APP_URL);
+            }
+            return;
+        }
+
+        Toast.makeText(this, "Snichat подготавливает защищённое соединение…", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            String profileJson = null;
+            try {
+                URL endpoint = new URL(APP_URL.endsWith("/") ? APP_URL + "vpn/profiles" : APP_URL + "/vpn/profiles");
+                connection = (HttpURLConnection) endpoint.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setUseCaches(false);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Cache-Control", "no-store");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                int status = connection.getResponseCode();
+                if (status < 200 || status >= 300) throw new IllegalStateException("VPN bootstrap HTTP " + status);
+                try (InputStream in = connection.getInputStream();
+                     ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+                    JSONObject response = new JSONObject(bytes.toString("UTF-8"));
+                    JSONObject profiles = response.optJSONObject("profiles");
+                    JSONObject profile = profiles == null ? null : profiles.optJSONObject("de_lte_2");
+                    if (profile == null) throw new IllegalStateException("VPN profile missing");
+                    profileJson = profile.toString();
+                }
+            } catch (Exception e) {
+                android.util.Log.w("Snichat", "Native VPN bootstrap failed: " + e.getClass().getSimpleName());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+
+            final String resultJson = profileJson;
+            runOnUiThread(() -> {
+                if (isFinishing() || webView == null) return;
+                if (resultJson == null) {
+                    showConnectionError("Не удалось получить профиль защищённого соединения. Сервер загрузки недоступен.");
+                    return;
+                }
+                try {
+                    SnichatAvsProfileCatalog.validate("de_lte_2", resultJson);
+                    SnichatAvsProfileCatalog.Entry entry = SnichatAvsProfileCatalog.find("de_lte_2");
+                    SnichatVpnProfileStore.save(MainActivity.this, entry.label, resultJson);
+                    prefs.edit().putString("last_profile_id", "de_lte_2").putBoolean("auto_connect", true).apply();
+                    requestVpnStart("de_lte_2");
+                } catch (Exception e) {
+                    android.util.Log.w("Snichat", "Native VPN profile setup failed: " + e.getClass().getSimpleName());
+                    showConnectionError("Не удалось подготовить защищённое соединение.");
+                }
+            });
+        }, "snichat-vpn-bootstrap").start();
     }
 
     /** Reconnects the last user-selected profile on app launch, without
