@@ -27,3 +27,6 @@ verify_jwt = false
 
 [functions.push-actions]
 verify_jwt = false
+
+[functions.push-delivery]
+verify_jwt = false
