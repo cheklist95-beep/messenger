@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.LinkProperties;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.IBinder;
@@ -101,10 +102,16 @@ public final class SnichatVpnService extends VpnService {
                     throw new IllegalStateException("Другой VPN уже активен; Snichat не будет его заменять");
                 }
 
-                // Do not pin the tunnel to the interface seen at startup: Android may
-                // switch between Wi-Fi and cellular while Snichat remains running.
-                // Xray's "auto" binding resolves the current physical network per dial.
-                String config = prepareTunConfig(sourceConfig);
+                // Xray's Android TUN implementation cannot resolve "auto" itself:
+                // it requires a concrete physical interface name (for example wlan0).
+                // Capture the active non-VPN network before establishing our TUN.
+                Network physicalNetwork = findPhysicalNetwork(cm);
+                LinkProperties physicalLinks = physicalNetwork == null ? null : cm.getLinkProperties(physicalNetwork);
+                String physicalInterface = physicalLinks == null ? null : physicalLinks.getInterfaceName();
+                if (physicalInterface == null || physicalInterface.trim().isEmpty()) {
+                    throw new IllegalStateException("Не удалось определить физический интерфейс Wi-Fi или мобильной сети");
+                }
+                String config = prepareTunConfig(sourceConfig, physicalInterface);
                 Builder builder = new Builder()
                         .setSession("Snichat")
                         .setMtu(1500)
@@ -130,6 +137,8 @@ public final class SnichatVpnService extends VpnService {
                 if (tunInterface == null) {
                     throw new IllegalStateException("Android не выдал TUN-интерфейс");
                 }
+                // Tell Android which physical network carries this VPN's upstream traffic.
+                setUnderlyingNetworks(new Network[]{physicalNetwork});
 
                 Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
                 CoreCallbackHandler callback = new CoreCallbackHandler() {
@@ -167,7 +176,31 @@ public final class SnichatVpnService extends VpnService {
         }
     }
 
-    private String prepareTunConfig(String source) throws Exception {
+    private Network findPhysicalNetwork(ConnectivityManager cm) {
+        Network active = cm.getActiveNetwork();
+        if (active != null) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+            if (isPhysicalInternetNetwork(caps)) return active;
+        }
+
+        Network fallback = null;
+        for (Network network : cm.getAllNetworks()) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            if (!isPhysicalInternetNetwork(caps)) continue;
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return network;
+            if (fallback == null) fallback = network;
+        }
+        return fallback;
+    }
+
+    private boolean isPhysicalInternetNetwork(NetworkCapabilities caps) {
+        return caps != null
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+    }
+
+    private String prepareTunConfig(String source, String physicalInterface) throws Exception {
         JSONObject root = new JSONObject(source);
 
         // AVS exports are desktop profiles with local SOCKS/HTTP listeners. Android
@@ -195,7 +228,8 @@ public final class SnichatVpnService extends VpnService {
         JSONObject tunSettings = new JSONObject();
         tunSettings.put("name", "snichat0");
         tunSettings.put("mtu", 1500);
-        tunSettings.put("autoOutboundsInterface", "auto");
+        // Android's Xray TUN backend requires an explicit interface name.
+        tunSettings.put("autoOutboundsInterface", physicalInterface);
 
         JSONObject tunInbound = new JSONObject();
         tunInbound.put("tag", tunTag);
@@ -255,7 +289,8 @@ public final class SnichatVpnService extends VpnService {
             if (sockopt != null) sockopt.remove("interface");
         }
 
-        // autoOutboundsInterface above now owns physical-network selection.
+        // The explicit Android interface binding above prevents Xray sockets from
+        // looping back into the VPN TUN device.
         return root.toString();
     }
 
