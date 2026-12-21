@@ -7,12 +7,35 @@ android {
     namespace 'com.messenger.cosmic'
     compileSdk 35
 
+    buildFeatures {
+        buildConfig true
+    }
+
     defaultConfig {
         applicationId 'com.messenger.cosmic'
-        minSdk 23
+        minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName '1.2.0'
+        versionCode 4
+        versionName '1.3.0'
+
+        // The edge URL is public routing configuration, not a credential.
+        def appUrl = (System.getenv("SNICHAT_EDGE_URL") ?: "https://messenger-ovzp.onrender.com/").trim()
+        if (!appUrl.startsWith("https://") || !appUrl.endsWith("/")) {
+            throw new GradleException("SNICHAT_EDGE_URL must be an HTTPS URL ending in /")
+        }
+        buildConfigField "String", "APP_URL", "\"${appUrl}\""
+    }
+
+    // Never let an unsigned or debug-key APK masquerade as a production release.
+    def releaseRequested = gradle.startParameter.taskNames.any { it.toLowerCase().contains("releas") }
+    def signingValues = [
+        System.getenv("SNICHAT_KEYSTORE_FILE"),
+        System.getenv("SNICHAT_STORE_PASSWORD"),
+        System.getenv("SNICHAT_KEY_ALIAS"),
+        System.getenv("SNICHAT_KEY_PASSWORD")
+    ]
+    if (releaseRequested && signingValues.any { it == null || it.trim().isEmpty() }) {
+        throw new GradleException("Release APK requires the existing Snichat release keystore and all signing credentials")
     }
 
     signingConfigs {
@@ -24,6 +47,17 @@ android {
                 keyAlias System.getenv("SNICHAT_KEY_ALIAS")
                 keyPassword System.getenv("SNICHAT_KEY_PASSWORD")
             }
+        }
+    }
+
+    // Ship separate ARM APKs instead of a 150 MB universal APK. Android devices
+    // select the matching package; x86 emulator builds are intentionally omitted.
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
         }
     }
 
@@ -45,4 +79,5 @@ android {
 dependencies {
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-messaging'
+    implementation files('libs/libv2ray.aar')
 }
