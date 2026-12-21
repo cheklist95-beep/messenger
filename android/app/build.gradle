@@ -26,6 +26,18 @@ android {
         buildConfigField "String", "APP_URL", "\"${appUrl}\""
     }
 
+    // Never let an unsigned or debug-key APK masquerade as a production release.
+    def releaseRequested = gradle.startParameter.taskNames.any { it.toLowerCase().contains("releas") }
+    def signingValues = [
+        System.getenv("SNICHAT_KEYSTORE_FILE"),
+        System.getenv("SNICHAT_STORE_PASSWORD"),
+        System.getenv("SNICHAT_KEY_ALIAS"),
+        System.getenv("SNICHAT_KEY_PASSWORD")
+    ]
+    if (releaseRequested && signingValues.any { it == null || it.trim().isEmpty() }) {
+        throw new GradleException("Release APK requires the existing Snichat release keystore and all signing credentials")
+    }
+
     signingConfigs {
         release {
             def storeFilePath = System.getenv("SNICHAT_KEYSTORE_FILE")
