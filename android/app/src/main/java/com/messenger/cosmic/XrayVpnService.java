@@ -18,15 +18,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.URL;
-import javax.net.ssl.HttpsURLConnection;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import libXray.DialerController;
 import libXray.LibXray;
@@ -200,12 +191,12 @@ public class XrayVpnService extends VpnService {
                 throw new IllegalStateException(response.optString("error", "Xray не запустился"));
             }
             coreStarted = true;
-            Log.i(TAG, "Xray core started; checking DNS and HTTPS through the app VPN");
-            String connectivity = verifyTunnelConnectivity();
-            Log.i(TAG, "VPN connectivity check passed: " + connectivity);
+            Log.i(TAG, "Xray core started and Android app-scoped VPN interface is established");
 
-            updateNotification("VPN Snichat подключён — " + connectivity);
-            broadcastState(ACTION_CONNECTED, "VPN Snichat подключён. " + connectivity);
+            // Website reachability is handled independently by the WebView.
+            // A slow HTTPS response must not tear down an otherwise-running VPN tunnel.
+            updateNotification("VPN Snichat подключён");
+            broadcastState(ACTION_CONNECTED, "VPN Snichat подключён");
         } catch (Exception error) {
             Log.e(TAG, "Xray VPN startup failed", error);
             stopCore();
@@ -216,39 +207,6 @@ public class XrayVpnService extends VpnService {
             stopSelf();
         } finally {
             coreStarting = false;
-        }
-    }
-
-    // Verify real app traffic through the established app-scoped VPN before reporting CONNECTED.
-    private String verifyTunnelConnectivity() throws Exception {
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        try {
-            Future<String> probe = executor.submit(() -> {
-                String host = "messenger-ovzp.onrender.com";
-                InetAddress[] addresses = InetAddress.getAllByName(host);
-                if (addresses == null || addresses.length == 0) {
-                    throw new IOException("DNS не вернул IP-адрес для " + host);
-                }
-                HttpsURLConnection connection = null;
-                try {
-                    connection = (HttpsURLConnection) new URL("https://" + host + "/").openConnection();
-                    connection.setRequestMethod("HEAD");
-                    connection.setConnectTimeout(8000);
-                    connection.setReadTimeout(8000);
-                    connection.setInstanceFollowRedirects(true);
-                    connection.connect();
-                    int status = connection.getResponseCode();
-                    if (status <= 0) throw new IOException("HTTPS не вернул HTTP-статус");
-                    return "DNS OK: " + addresses[0].getHostAddress() + "; HTTPS HTTP " + status;
-                } finally {
-                    if (connection != null) connection.disconnect();
-                }
-            });
-            return probe.get(18, TimeUnit.SECONDS);
-        } catch (TimeoutException timeout) {
-            throw new IOException("Проверка DNS/HTTPS через VPN превысила 18 секунд", timeout);
-        } finally {
-            executor.shutdownNow();
         }
     }
 
