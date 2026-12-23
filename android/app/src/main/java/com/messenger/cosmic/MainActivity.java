@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private int connectionRetryCount = 0;
     private boolean connectionRetryPending = false;
-    private static final long[] CONNECTION_RETRY_DELAYS_MS = {1500L, 3000L, 6000L, 10000L, 15000L, 20000L};
+    private static final long[] CONNECTION_RETRY_DELAYS_MS = {2000L, 4000L, 8000L, 12000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L};
 
     private void resetConnectionRetries() {
         connectionHandler.removeCallbacksAndMessages(null);
@@ -302,7 +302,9 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
                 if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
-                    showConnectionError(description);
+                    // Older WebView callback: retry transient failures instead of
+                    // immediately replacing the page with an error screen.
+                    retryMainFrame(description);
                 }
             }
 
