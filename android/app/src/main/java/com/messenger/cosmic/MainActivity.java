@@ -97,12 +97,19 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void inspectWebViewDocument() {
+    private void inspectWebViewDocument(final String expectedUrl) {
         if (webView == null || isFinishing() || showingErrorPage) return;
-        webView.evaluateJavascript(
-                "(function(){var a=document.getElementById('app');return 'readyState='+document.readyState+'; title='+document.title+'; body='+(!!document.body)+'; app='+(!!a)+'; children='+(a?a.children.length:-1)+'; text='+(a?a.textContent.trim().length:-1)+'; url='+location.href;})()",
+        final WebView inspectedView = webView;
+        inspectedView.evaluateJavascript(
+                "(function(){var a=document.getElementById('app');return JSON.stringify({readyState:document.readyState,title:document.title,body:!!document.body,app:!!a,children:a?a.children.length:-1,text:a?a.textContent.trim().length:-1,url:location.href});})()",
                 value -> {
-                    diagnosticJsState = "DOM/JS: " + (value == null ? "ответ отсутствует" : value);
+                    if (inspectedView != webView || isFinishing() || showingErrorPage) return;
+                    String currentUrl = inspectedView.getUrl();
+                    if (currentUrl == null || !currentUrl.equals(expectedUrl)) {
+                        diagnosticJsState = "DOM/JS: устаревший ответ проверки проигнорирован; текущий URL=" + currentUrl;
+                    } else {
+                        diagnosticJsState = "DOM/JS: " + (value == null ? "ответ отсутствует" : value);
+                    }
                     refreshDiagnosticOverlay();
                 });
     }
@@ -328,6 +335,8 @@ public class MainActivity extends Activity {
     private void showConnectionError(String details) {
         if (webView == null || isFinishing() || showingErrorPage) return;
         showingErrorPage = true;
+        startupCheckGeneration++;
+        appStartupReady = false;
         cancelConnectionRetry();
         String diagnosticDetails = details == null ? "Сервер не ответил." : details;
         if (!lastConsoleError.isEmpty()) diagnosticDetails += "\nПоследняя ошибка JavaScript: " + lastConsoleError;
@@ -350,21 +359,31 @@ public class MainActivity extends Activity {
 
     private int startupCheckGeneration = 0;
 
+    private boolean isAppHost(String host) {
+        String appHost = Uri.parse(APP_URL).getHost();
+        return host != null && appHost != null && appHost.equalsIgnoreCase(host);
+    }
+
     // WebView may report onPageFinished before the app's inline JavaScript has
     // completed its first render. Poll briefly instead of showing a false error.
     private void verifyAppStartup(final int generation, final int attempt) {
         if (webView == null || isFinishing() || showingErrorPage || generation != startupCheckGeneration) return;
+        final String expectedUrl = webView.getUrl();
+        if (expectedUrl == null || !isAppHost(Uri.parse(expectedUrl).getHost())) return;
         webView.evaluateJavascript(
-                "(function(){var a=document.getElementById('app');return !!(document.readyState==='complete'&&document.body&&a&&(a.children.length>0||a.textContent.trim().length>0));})()",
+                "(function(){var a=document.getElementById('app');return JSON.stringify({ready:!!(document.readyState==='complete'&&document.body&&a&&(a.children.length>0||a.textContent.trim().length>0)),url:location.href,readyState:document.readyState,app:!!a});})()",
                 value -> {
                     if (webView == null || isFinishing() || generation != startupCheckGeneration || showingErrorPage) return;
-                    if ("true".equals(value)) {
+                    if (!expectedUrl.equals(webView.getUrl())) return;
+                    if (value != null && value.contains("\\"ready\\":true") && value.contains("\\"url\\":\\"https://messenger-ovzp.onrender.com")) {
                         appStartupReady = true;
                         cancelConnectionRetry();
                         connectionRetryCount = 0;
                         if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
                         refreshFcmToken();
-                    } else if (attempt < 12) {
+                    } else if (attempt < 20) {
+                        diagnosticJsState = "DOM/JS: интерфейс ещё загружается; ответ=" + value;
+                        refreshDiagnosticOverlay();
                         connectionHandler.postDelayed(() -> verifyAppStartup(generation, attempt + 1), 1000L);
                     } else {
                         showConnectionError("Страница загружена, но интерфейс не появился за 12 секунд.\nWebView URL: " +
@@ -455,11 +474,12 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
-                diagnosticPageState = "WebView: onPageStarted; URL=" + url;
-                refreshDiagnosticOverlay();
-                if (!showingErrorPage && url != null && url.startsWith(APP_URL)) {
+                if (url != null && !"about:blank".equals(url)) {
                     startupCheckGeneration++;
-                    startPageLoadWatchdog();
+                    appStartupReady = false;
+                    diagnosticPageState = "WebView: onPageStarted; URL=" + url;
+                    refreshDiagnosticOverlay();
+                    if (!showingErrorPage && isAppHost(Uri.parse(url).getHost())) startPageLoadWatchdog();
                 }
             }
 
@@ -509,16 +529,15 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                if (showingErrorPage || url == null || "about:blank".equals(url)) return;
                 diagnosticPageState = "WebView: onPageFinished; URL=" + url;
-                inspectWebViewDocument();
-                if (!showingErrorPage && url != null && url.startsWith(APP_URL)) {
-                    verifyAppStartup(startupCheckGeneration, 0);
-                }
+                inspectWebViewDocument(url);
+                if (isAppHost(Uri.parse(url).getHost())) verifyAppStartup(startupCheckGeneration, 0);
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("messenger-ovzp.onrender.com".equalsIgnoreCase(uri.getHost())) return false;
+                if (isAppHost(uri.getHost())) return false;
                 if ("https".equalsIgnoreCase(uri.getScheme()) || "mailto".equalsIgnoreCase(uri.getScheme())) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
                     return true;
