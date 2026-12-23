@@ -52,7 +52,7 @@ import android.graphics.Color;
 
 public class MainActivity extends Activity {
     // Mobile-network test endpoint: Cloudflare Worker forwards to the existing backend.
-    private static final String APP_URL = "https://messenger-ovzp.onrender.com/";
+    private static final String APP_URL = "https://snichat.cheklist95.workers.dev/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
