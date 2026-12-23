@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.widget.Toast;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -20,6 +21,7 @@ import libXray.DialerController;
 import libXray.LibXray;
 
 public class XrayVpnService extends VpnService {
+    private static final String TAG = "SnichatXrayVPN";
     public static final String ACTION_START = "com.messenger.cosmic.vpn.START";
     public static final String ACTION_STOP = "com.messenger.cosmic.vpn.STOP";
     public static final String ACTION_CONNECTED = "com.messenger.cosmic.vpn.CONNECTED";
@@ -156,9 +158,12 @@ public class XrayVpnService extends VpnService {
             updateNotification("VPN Snichat подключён");
             broadcastState(ACTION_CONNECTED, "VPN Snichat подключён");
         } catch (Exception error) {
+            Log.e(TAG, "Xray VPN startup failed", error);
             stopCore();
             closeTun();
-            notifyFailure("VPN не запущен: " + error.getMessage());
+            String detail = error.getMessage();
+            if (detail == null || detail.trim().isEmpty()) detail = error.getClass().getName();
+            notifyFailure("VPN не запущен: " + detail);
             stopSelf();
         } finally {
             coreStarting = false;
