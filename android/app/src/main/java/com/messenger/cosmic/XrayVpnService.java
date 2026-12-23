@@ -22,6 +22,8 @@ import libXray.LibXray;
 public class XrayVpnService extends VpnService {
     public static final String ACTION_START = "com.messenger.cosmic.vpn.START";
     public static final String ACTION_STOP = "com.messenger.cosmic.vpn.STOP";
+    public static final String ACTION_CONNECTED = "com.messenger.cosmic.vpn.CONNECTED";
+    public static final String ACTION_FAILED = "com.messenger.cosmic.vpn.FAILED";
     private static final String CHANNEL_ID = "snichat_vpn";
     private static final int NOTIFICATION_ID = 8701;
 
@@ -71,7 +73,8 @@ public class XrayVpnService extends VpnService {
             return START_NOT_STICKY;
         }
         startForeground(NOTIFICATION_ID, buildNotification("Подключаем защищённое соединение"));
-        if (!coreStarted) new Thread(this::startVpn, "snichat-xray-start").start();
+        if (coreStarted) broadcastState(ACTION_CONNECTED, "VPN Snichat подключён");
+        else new Thread(this::startVpn, "snichat-xray-start").start();
         return START_STICKY;
     }
 
@@ -144,6 +147,7 @@ public class XrayVpnService extends VpnService {
 
             coreStarted = true;
             updateNotification("VPN Snichat подключён");
+            broadcastState(ACTION_CONNECTED, "VPN Snichat подключён");
         } catch (Exception error) {
             stopCore();
             closeTun();
@@ -215,10 +219,19 @@ public class XrayVpnService extends VpnService {
     }
 
     private void notifyFailure(String text) {
-        updateNotification(text == null ? "Не удалось подключить VPN" : text);
+        String message = text == null ? "Не удалось подключить VPN" : text;
+        updateNotification(message);
+        broadcastState(ACTION_FAILED, message);
         android.os.Handler handler = new android.os.Handler(getMainLooper());
-        handler.post(() -> Toast.makeText(this, text == null ? "Не удалось подключить VPN" : text,
+        handler.post(() -> Toast.makeText(this, message,
                 Toast.LENGTH_LONG).show());
+    }
+
+    private void broadcastState(String action, String message) {
+        Intent event = new Intent(action);
+        event.setPackage(getPackageName());
+        event.putExtra("message", message);
+        sendBroadcast(event);
     }
 
     @Override
