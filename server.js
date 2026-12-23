@@ -253,6 +253,7 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true}));return;
     }
     if(u.pathname==='/auth/password/change'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
       const current=String(b.currentPassword||''),next=String(b.newPassword||'');
       const user=db.users[b.me];
       if(!user||typeof user!=='object'||!user.passwordHash||!user.salt){res.writeHead(404,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Аккаунт не найден или требует восстановления'}));return}
@@ -265,6 +266,7 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,token,revokedOtherSessions:true}));return;
     }
     if(u.pathname==='/auth/account/delete'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
       const password=String(b.password||''),user=db.users[b.me];
       if(!user||typeof user!=='object'||!user.passwordHash||!user.salt){res.writeHead(404,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Аккаунт не найден или требует восстановления'}));return}
       if(!await limited('account-delete|'+String(b.me),3,60*60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много попыток удаления аккаунта'}));return}
@@ -301,6 +303,7 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,accountDeleted:true}));return;
     }
     if(u.pathname==='/backup/export'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
       const me=String(b.me),user=db.users[me]&&typeof db.users[me]==='object'?db.users[me]:{};
       const {salt,passwordHash,tokenHash,tokenHashes,...safeAccount}=user;
       const groups=Object.values(db.groups||{}).filter(g=>g&&Array.isArray(g.members)&&g.members.includes(me));
