@@ -1,7 +1,12 @@
 name: Build Android APK
+# Diagnostic build: bundle and verify Xray geodata inside the APK; include native startup errors.
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
   push:
     paths:
       - 'android/**'
@@ -30,6 +35,70 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Fetch pinned Xray runtime
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/libs /tmp/libxray
+          curl -fL --retry 3 'https://github.com/XTLS/libXray/releases/download/v26.12.22/libxray-android.zip' -o /tmp/libxray-android.zip
+          echo '7625550ef0fae72b5687caf4966bb85341fd0f040c70b51d1e3aadbaac300c00  /tmp/libxray-android.zip' | sha256sum -c -
+          unzip -q /tmp/libxray-android.zip -d /tmp/libxray
+          AAR="$(find /tmp/libxray -type f -name '*.aar' | head -n 1)"
+          test -n "$AAR"
+          cp "$AAR" android/app/libs/libXray.aar
+          echo "Selected Xray AAR: $AAR"
+          unzip -p android/app/libs/libXray.aar classes.jar > /tmp/libxray-classes.jar
+          jar tf /tmp/libxray-classes.jar | grep -E 'LibXray|ProcessFinder|TunFlowAdmission|DialerController' | tee /tmp/libxray-api-classes.txt
+          javap -classpath /tmp/libxray-classes.jar -public libXray.LibXray > /tmp/libxray-api.txt 2>&1 || true
+          javap -classpath /tmp/libxray-classes.jar -public libXray.DialerController >> /tmp/libxray-api.txt 2>&1 || true
+          cat /tmp/libxray-api.txt
+      - name: Download and bundle Xray geodata
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/assets/xray
+          curl -fL --retry 3 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip-lite.dat.gz' -o /tmp/geoip.dat.gz
+          curl -fL --retry 3 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat.gz' -o /tmp/geosite.dat.gz
+          gzip -t /tmp/geoip.dat.gz
+          gzip -t /tmp/geosite.dat.gz
+          gzip -dc /tmp/geoip.dat.gz > android/app/src/main/assets/xray/geoip.dat
+          gzip -dc /tmp/geosite.dat.gz > android/app/src/main/assets/xray/geosite.dat
+          test -s android/app/src/main/assets/xray/geoip.dat
+          test -s android/app/src/main/assets/xray/geosite.dat
+          echo "Bundled GeoIP ($(stat -c%s android/app/src/main/assets/xray/geoip.dat) bytes) and GeoSite ($(stat -c%s android/app/src/main/assets/xray/geosite.dat) bytes)."
+      - name: Provision Xray profile from repository secret
+        env:
+          SNICHAT_XRAY_CONFIG_BASE64: ${{ secrets.SNICHAT_XRAY_CONFIG_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/assets
+          if [ -n "$SNICHAT_XRAY_CONFIG_BASE64" ]; then
+            printf '%s' "$SNICHAT_XRAY_CONFIG_BASE64" | base64 --decode > android/app/src/main/assets/vpn_profile.json
+            # Strip client-only metadata and unsupported custom transport fields before passing the profile to Xray.
+            jq '
+              del(.remarks)
+              | (.outbounds[]?.streamSettings? |= del(.finalmask))
+              | (.inbounds[]?.sniffing? |=
+                  (if has("excludedDomains")
+                   then .domainsExcluded = (.domainsExcluded // .excludedDomains) | del(.excludedDomains)
+                   else . end))
+              | (.outbounds[]? | select(.protocol == "vless") | .settings) |=
+                  (if has("vnext") then
+                    . as $old
+                    | ($old.vnext[0] // {}) as $server
+                    | ($server.users[0] // {}) as $user
+                    | ($old | del(.vnext))
+                    + {address: $server.address, port: $server.port, id: $user.id,
+                       encryption: ($user.encryption // "none")}
+                    + (if ($user.flow // "") != "" then {flow: $user.flow} else {} end)
+                   else . end)
+              ' android/app/src/main/assets/vpn_profile.json > /tmp/vpn_profile.normalized.json
+            mv /tmp/vpn_profile.normalized.json android/app/src/main/assets/vpn_profile.json
+            jq -e '.outbounds | type == "array" and any(.[]; .protocol == "vless" and (.settings.address != null) and (.settings.port != null) and (.settings.id != null) and (.settings.vnext == null))' android/app/src/main/assets/vpn_profile.json >/dev/null
+            jq -e . android/app/src/main/assets/vpn_profile.json >/dev/null
+            echo "Xray profile normalized and JSON syntax validated."
+          else
+            echo "::error::SNICHAT_XRAY_CONFIG_BASE64 is not configured. Refusing to build an APK without the requested VPN profile."
+            exit 1
+          fi
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: android

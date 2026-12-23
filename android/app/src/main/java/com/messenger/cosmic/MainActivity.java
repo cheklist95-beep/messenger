@@ -9,6 +9,8 @@ import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.content.ContentValues;
@@ -21,6 +23,7 @@ import android.provider.ContactsContract;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -50,6 +53,7 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
+    private static final int VPN_PERMISSION_REQUEST = 705;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -57,7 +61,75 @@ public class MainActivity extends Activity {
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private int connectionRetryCount = 0;
     private boolean connectionRetryPending = false;
-    private static final long[] CONNECTION_RETRY_DELAYS_MS = {1500L, 3000L, 6000L, 10000L, 15000L, 20000L};
+    private boolean waitingForVpnStartup = false;
+    private boolean initialPageLoaded = false;
+    private boolean vpnReceiverRegistered = false;
+    private boolean vpnStoppedForBackground = false;
+    private boolean vpnPermissionInProgress = false;
+    private final BroadcastReceiver vpnStateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getAction();
+            if (XrayVpnService.ACTION_CONNECTED.equals(action) || XrayVpnService.ACTION_FAILED.equals(action)) {
+                waitingForVpnStartup = false;
+                connectionHandler.removeCallbacks(vpnStartupTimeout);
+                if (XrayVpnService.ACTION_FAILED.equals(action)) {
+                    String message = intent.getStringExtra("message");
+                    showConnectionError(message == null ? "VPN не подключён. Повторите запуск." : message);
+                } else {
+                    loadInitialPage();
+                }
+            }
+        }
+    };
+    private final Runnable vpnStartupTimeout = () -> {
+        if (waitingForVpnStartup) {
+            waitingForVpnStartup = false;
+            showConnectionError("VPN не подтвердил запуск за 60 секунд. Интернет Snichat не запущен вне VPN. Нажмите «Повторить».");
+        }
+    };
+    private static final long[] CONNECTION_RETRY_DELAYS_MS = {2000L, 4000L, 8000L, 12000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L};
+
+    private boolean ensureVpnConnected() {
+        if (!XrayVpnService.isProfileConfigured(this)) {
+            waitingForVpnStartup = false;
+            connectionHandler.removeCallbacks(vpnStartupTimeout);
+            showConnectionError("VPN-профиль отсутствует или не содержит рабочего VLESS-сервера. Snichat заблокирован, чтобы не подключаться в обход VPN.");
+            return false;
+        }
+        Intent permissionIntent = VpnService.prepare(this);
+        waitingForVpnStartup = true;
+        connectionHandler.postDelayed(vpnStartupTimeout, 60000L);
+        if (permissionIntent != null) {
+            vpnPermissionInProgress = true;
+            startActivityForResult(permissionIntent, VPN_PERMISSION_REQUEST);
+        } else {
+            startVpnService();
+        }
+        return false;
+    }
+
+    private void registerVpnStateReceiver() {
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(XrayVpnService.ACTION_CONNECTED);
+        filter.addAction(XrayVpnService.ACTION_FAILED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(vpnStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(vpnStateReceiver, filter);
+        vpnReceiverRegistered = true;
+    }
+
+    private void loadInitialPage() {
+        if (initialPageLoaded || webView == null || isFinishing()) return;
+        initialPageLoaded = true;
+        webView.loadUrl(APP_URL);
+    }
+
+    private void startVpnService() {
+        Intent vpnIntent = new Intent(this, XrayVpnService.class);
+        vpnIntent.setAction(XrayVpnService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(vpnIntent);
+        else startService(vpnIntent);
+    }
 
     private void resetConnectionRetries() {
         connectionHandler.removeCallbacksAndMessages(null);
@@ -94,7 +166,11 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void retryConnection() {
             runOnUiThread(() -> {
-                if (webView != null) { resetConnectionRetries(); webView.loadUrl(APP_URL); }
+                if (webView == null || isFinishing()) return;
+                resetConnectionRetries();
+                initialPageLoaded = false;
+                boolean loadWithoutVpn = ensureVpnConnected();
+                if (loadWithoutVpn) loadInitialPage();
             });
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
@@ -239,6 +315,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         ensureNotificationChannel();
+        registerVpnStateReceiver();
 
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF080D20);
@@ -302,7 +379,9 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 super.onReceivedError(view, errorCode, description, failingUrl);
                 if (failingUrl != null && (failingUrl.equals(APP_URL) || failingUrl.startsWith(APP_URL))) {
-                    showConnectionError(description);
+                    // Older WebView callback: retry transient failures instead of
+                    // immediately replacing the page with an error screen.
+                    retryMainFrame(description);
                 }
             }
 
@@ -425,10 +504,12 @@ public class MainActivity extends Activity {
             }
         });
 
+        boolean loadWithoutVpn = ensureVpnConnected();
+
         // Always reload the app URL when Android recreates the Activity.
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
-        webView.loadUrl(APP_URL);
+        if (loadWithoutVpn) loadInitialPage();
     }
 
     @Override
@@ -451,10 +532,46 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == VPN_PERMISSION_REQUEST) {
+            vpnPermissionInProgress = false;
+            if (resultCode == RESULT_OK) startVpnService();
+            else {
+                waitingForVpnStartup = false;
+                connectionHandler.removeCallbacks(vpnStartupTimeout);
+                showConnectionError("Разрешение Android на VPN не выдано. Snichat не будет открывать соединение в обход VPN.");
+            }
+            return;
+        }
         if (requestCode == FILE_CHOOSER_REQUEST && fileCallback != null) {
             Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             fileCallback.onReceiveValue(result);
             fileCallback = null;
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // Keep the tunnel strictly scoped to the foreground Snichat app.
+        // Android's VPN consent screen temporarily backgrounds this Activity;
+        // do not stop the service while that system permission flow is active.
+        if (!isChangingConfigurations() && !isFinishing() && !vpnPermissionInProgress) {
+            vpnStoppedForBackground = true;
+            initialPageLoaded = false;
+            resetConnectionRetries();
+            stopService(new Intent(this, XrayVpnService.class));
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (vpnStoppedForBackground && !isFinishing()) {
+            vpnStoppedForBackground = false;
+            resetConnectionRetries();
+            initialPageLoaded = false;
+            boolean loadWithoutVpn = ensureVpnConnected();
+            if (loadWithoutVpn) loadInitialPage();
         }
     }
 
@@ -472,8 +589,17 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (isFinishing()) {
+            Intent stopIntent = new Intent(this, XrayVpnService.class);
+            stopIntent.setAction(XrayVpnService.ACTION_STOP);
+            startService(stopIntent);
+        }
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         connectionHandler.removeCallbacksAndMessages(null);
+        if (vpnReceiverRegistered) {
+            try { unregisterReceiver(vpnStateReceiver); } catch (Exception ignored) {}
+            vpnReceiverRegistered = false;
+        }
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
