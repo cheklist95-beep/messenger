@@ -52,6 +52,7 @@ import android.graphics.Color;
 
 public class MainActivity extends Activity {
     // Mobile-network test endpoint: Cloudflare Worker forwards to the existing backend.
+    // Direct Render HTTPS is intentional: the earlier mobile test rejected the workers.dev route.
     private static final String APP_URL = "https://messenger-ovzp.onrender.com/";
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
