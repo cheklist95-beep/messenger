@@ -132,14 +132,14 @@ public class XrayVpnService extends VpnService {
                     .setSession("Snichat VPN")
                     .setMtu(1500)
                     .addAddress("10.77.0.1", 32)
-                    .addDnsServer("1.1.1.1")
+                    .addDnsServer("8.8.8.8")
                     .addDnsServer("8.8.8.8")
                     .addRoute("0.0.0.0", 0);
             builder.addAllowedApplication(getPackageName());
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 builder.addAddress("fd77:77::1", 128);
-                builder.addDnsServer("2606:4700:4700::1111");
+                builder.addDnsServer("2001:4860:4860::8888");
                 builder.addRoute("::", 0);
             }
 
@@ -154,7 +154,8 @@ public class XrayVpnService extends VpnService {
             };
 
             LibXray.registerDialerController(dialerController);
-            LibXray.setDNS(dialerController, "1.1.1.1:53");
+            LibXray.setDNS(dialerController, "8.8.8.8:53");
+            Log.i(TAG, "VPN DNS resolver configured: 8.8.8.8:53");
             dnsConfigured = true;
 
             JSONObject profile = readProfile(this);
