@@ -44,13 +44,18 @@ public class XrayVpnService extends VpnService {
             if (outbounds == null || outbounds.length() == 0) return false;
             for (int i = 0; i < outbounds.length(); i++) {
                 JSONObject outbound = outbounds.optJSONObject(i);
-                if (outbound != null && "vless".equalsIgnoreCase(outbound.optString("protocol"))) {
-                    JSONObject settings = outbound.optJSONObject("settings");
-                    JSONArray servers = settings == null ? null : settings.optJSONArray("vnext");
-                    if (servers != null && servers.length() > 0) return true;
-                }
+                if (outbound == null || !"vless".equalsIgnoreCase(outbound.optString("protocol"))) continue;
+                JSONObject settings = outbound.optJSONObject("settings");
+                if (settings == null) continue;
+                // Current Xray VLESS schema uses flat settings; retain legacy support for older profiles.
+                if (!settings.optString("address", "").isEmpty()
+                        && settings.optInt("port", 0) > 0
+                        && !settings.optString("id", "").isEmpty()) return true;
+                JSONArray servers = settings.optJSONArray("vnext");
+                if (servers != null && servers.length() > 0) return true;
             }
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            Log.e(TAG, "VPN profile validation failed", error);
         }
         return false;
     }
