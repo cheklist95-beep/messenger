@@ -556,6 +556,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (isFinishing()) {
+            Intent stopIntent = new Intent(this, XrayVpnService.class);
+            stopIntent.setAction(XrayVpnService.ACTION_STOP);
+            startService(stopIntent);
+        }
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         connectionHandler.removeCallbacksAndMessages(null);
         if (vpnReceiverRegistered) {
