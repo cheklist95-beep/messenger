@@ -73,20 +73,17 @@ public class MainActivity extends Activity {
                 connectionHandler.removeCallbacks(vpnStartupTimeout);
                 if (XrayVpnService.ACTION_FAILED.equals(action)) {
                     String message = intent.getStringExtra("message");
-                    new AlertDialog.Builder(MainActivity.this)
-                            .setTitle("Ошибка запуска VPN")
-                            .setMessage(message == null ? "VPN не подключён" : message)
-                            .setPositiveButton("ОК", (dialog, which) -> {})
-                            .show();
+                    showConnectionError(message == null ? "VPN не подключён. Повторите запуск." : message);
+                } else {
+                    loadInitialPage();
                 }
-                loadInitialPage();
             }
         }
     };
     private final Runnable vpnStartupTimeout = () -> {
         if (waitingForVpnStartup) {
             waitingForVpnStartup = false;
-            loadInitialPage();
+            showConnectionError("VPN не подтвердил запуск за 60 секунд. Интернет Snichat не запущен вне VPN. Нажмите «Повторить».");
         }
     };
     private static final long[] CONNECTION_RETRY_DELAYS_MS = {2000L, 4000L, 8000L, 12000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L};
@@ -97,7 +94,7 @@ public class MainActivity extends Activity {
         }
         Intent permissionIntent = VpnService.prepare(this);
         waitingForVpnStartup = true;
-        connectionHandler.postDelayed(vpnStartupTimeout, 20000L);
+        connectionHandler.postDelayed(vpnStartupTimeout, 60000L);
         if (permissionIntent != null) {
             startActivityForResult(permissionIntent, VPN_PERMISSION_REQUEST);
         } else {
@@ -163,7 +160,11 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void retryConnection() {
             runOnUiThread(() -> {
-                if (webView != null) { resetConnectionRetries(); webView.loadUrl(APP_URL); }
+                if (webView == null || isFinishing()) return;
+                resetConnectionRetries();
+                initialPageLoaded = false;
+                boolean loadWithoutVpn = ensureVpnConnected();
+                if (loadWithoutVpn) loadInitialPage();
             });
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
@@ -530,8 +531,7 @@ public class MainActivity extends Activity {
             else {
                 waitingForVpnStartup = false;
                 connectionHandler.removeCallbacks(vpnStartupTimeout);
-                Toast.makeText(this, "VPN не включён — Snichat продолжит работу без него.", Toast.LENGTH_LONG).show();
-                loadInitialPage();
+                showConnectionError("Разрешение Android на VPN не выдано. Snichat не будет открывать соединение в обход VPN.");
             }
             return;
         }
