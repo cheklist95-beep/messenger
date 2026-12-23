@@ -14,6 +14,9 @@ scripts.forEach((match, index) => new vm.Script(match[1], { filename: 'index.htm
 [...backup.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].forEach((match, index) => new vm.Script(match[1], { filename: 'backup.html:inline-script-' + index }));
 
 assert.match(server, /u\.pathname===['"]\/auth\/password\/change['"]/);
+assert.match(server, /if\(u\.pathname===['"]\/auth\/password\/change['"]\)\{\s*if\(!auth\(b\.me,b\.tok\)\)/);
+assert.match(server, /if\(u\.pathname===['"]\/auth\/account\/delete['"]\)\{\s*if\(!auth\(b\.me,b\.tok\)\)/);
+assert.match(server, /if\(u\.pathname===['"]\/backup\/export['"]\)\{\s*if\(!auth\(b\.me,b\.tok\)\)/);
 assert.match(server, /user\.tokenHashes=\[hashToken\(token\)\]/);
 assert.match(server, /u\.pathname===['"]\/auth\/account\/delete['"]/);
 assert.match(server, /formatVersion:2/);
