@@ -21,6 +21,7 @@ import android.provider.ContactsContract;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -50,6 +51,7 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 701;
     private static final int MEDIA_PERMISSION_REQUEST = 702;
     private static final int CONTACTS_PERMISSION_REQUEST = 704;
+    private static final int VPN_PERMISSION_REQUEST = 705;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -58,6 +60,26 @@ public class MainActivity extends Activity {
     private int connectionRetryCount = 0;
     private boolean connectionRetryPending = false;
     private static final long[] CONNECTION_RETRY_DELAYS_MS = {2000L, 4000L, 8000L, 12000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L};
+
+    private void ensureVpnConnected() {
+        if (!XrayVpnService.isProfileConfigured(this)) {
+            Toast.makeText(this, "VPN-профиль пока не добавлен. Snichat откроется без VPN.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent permissionIntent = VpnService.prepare(this);
+        if (permissionIntent != null) {
+            startActivityForResult(permissionIntent, VPN_PERMISSION_REQUEST);
+        } else {
+            startVpnService();
+        }
+    }
+
+    private void startVpnService() {
+        Intent vpnIntent = new Intent(this, XrayVpnService.class);
+        vpnIntent.setAction(XrayVpnService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(vpnIntent);
+        else startService(vpnIntent);
+    }
 
     private void resetConnectionRetries() {
         connectionHandler.removeCallbacksAndMessages(null);
@@ -427,6 +449,8 @@ public class MainActivity extends Activity {
             }
         });
 
+        ensureVpnConnected();
+
         // Always reload the app URL when Android recreates the Activity.
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
@@ -453,6 +477,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == VPN_PERMISSION_REQUEST) {
+            if (resultCode == RESULT_OK) startVpnService();
+            else Toast.makeText(this, "VPN не включён — Snichat продолжит работу без него.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode == FILE_CHOOSER_REQUEST && fileCallback != null) {
             Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             fileCallback.onReceiveValue(result);
