@@ -29,7 +29,9 @@ public class XrayVpnService extends VpnService {
 
     private ParcelFileDescriptor tunInterface;
     private DialerController dialerController;
-    private boolean coreStarted;
+    private volatile boolean coreStarted;
+    private volatile boolean coreStarting;
+    private boolean dnsConfigured;
 
     public static boolean isProfileConfigured(android.content.Context context) {
         try {
@@ -74,7 +76,10 @@ public class XrayVpnService extends VpnService {
         }
         startForeground(NOTIFICATION_ID, buildNotification("Подключаем защищённое соединение"));
         if (coreStarted) broadcastState(ACTION_CONNECTED, "VPN Snichat подключён");
-        else new Thread(this::startVpn, "snichat-xray-start").start();
+        else if (!coreStarting) {
+            coreStarting = true;
+            new Thread(this::startVpn, "snichat-xray-start").start();
+        }
         return START_STICKY;
     }
 
@@ -112,6 +117,7 @@ public class XrayVpnService extends VpnService {
 
             LibXray.registerDialerController(dialerController);
             LibXray.setDNS(dialerController, "1.1.1.1:53");
+            dnsConfigured = true;
 
             JSONObject profile = readProfile(this);
             JSONArray inbounds = profile.optJSONArray("inbounds");
@@ -153,23 +159,29 @@ public class XrayVpnService extends VpnService {
             closeTun();
             notifyFailure("VPN не запущен: " + error.getMessage());
             stopSelf();
+        } finally {
+            coreStarting = false;
         }
     }
 
     private void stopCore() {
-        if (!coreStarted) return;
         try {
-            JSONObject request = new JSONObject();
-            request.put("apiVersion", 3);
-            request.put("method", "stopXray");
-            request.put("payload", new JSONObject());
-            LibXray.invoke(request.toString());
+            if (coreStarted) {
+                JSONObject request = new JSONObject();
+                request.put("apiVersion", 3);
+                request.put("method", "stopXray");
+                request.put("payload", new JSONObject());
+                LibXray.invoke(request.toString());
+            }
         } catch (Exception ignored) {
         } finally {
             coreStarted = false;
-            try {
-                LibXray.resetDNS();
-            } catch (Exception ignored) {
+            if (dnsConfigured) {
+                try {
+                    LibXray.resetDNS();
+                } catch (Exception ignored) {
+                }
+                dnsConfigured = false;
             }
         }
     }
