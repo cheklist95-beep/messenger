@@ -386,7 +386,7 @@ public class MainActivity extends Activity {
                         refreshDiagnosticOverlay();
                         connectionHandler.postDelayed(() -> verifyAppStartup(generation, attempt + 1), 1000L);
                     } else {
-                        showConnectionError("Страница загружена, но интерфейс не появился за 12 секунд.\nWebView URL: " +
+                        showConnectionError("Страница загружена, но интерфейс не появился за 20 секунд.\nWebView URL: " +
                                 (webView.getUrl() == null ? "unknown" : webView.getUrl()) +
                                 "\nПроверьте текст диагностики JavaScript на экране.");
                     }
