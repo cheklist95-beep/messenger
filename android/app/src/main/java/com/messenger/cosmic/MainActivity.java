@@ -79,6 +79,31 @@ public class MainActivity extends Activity {
     }
 
     private volatile String lastNativeNetworkCheck = "Проверка сети ещё не завершена.";
+    private volatile String diagnosticPageState = "WebView: ожидаю первый callback.";
+    private volatile String diagnosticJsState = "JavaScript: проверка ещё не выполнялась.";
+
+    private void refreshDiagnosticOverlay() {
+        runOnUiThread(() -> {
+            if (nativeDiagnosticOverlay == null || showingErrorPage) return;
+            nativeDiagnosticOverlay.setText("SNICHAT — ДИАГНОСТИКА ЗАПУСКА\\n\\n" +
+                    "Адрес: " + APP_URL + "\\n\\n" + diagnosticPageState + "\\n" +
+                    diagnosticJsState + "\\n\\n" + lastNativeNetworkCheck + "\\n\\n" +
+                    (lastConsoleError.isEmpty() ? "JavaScript errors: нет" : "JavaScript error: " + lastConsoleError) +
+                    "\\n\\nЭкран обновляется автоматически. Нажмите, чтобы повторить загрузку.");
+            nativeDiagnosticOverlay.setVisibility(android.view.View.VISIBLE);
+            nativeDiagnosticOverlay.bringToFront();
+        });
+    }
+
+    private void inspectWebViewDocument() {
+        if (webView == null || isFinishing() || showingErrorPage) return;
+        webView.evaluateJavascript(
+                "(function(){var a=document.getElementById('app');return 'readyState='+document.readyState+'; title='+document.title+'; body='+(!!document.body)+'; app='+(!!a)+'; children='+(a?a.children.length:-1)+'; text='+(a?a.textContent.trim().length:-1)+'; url='+location.href;})()",
+                value -> {
+                    diagnosticJsState = "DOM/JS: " + (value == null ? "ответ отсутствует" : value);
+                    refreshDiagnosticOverlay();
+                });
+    }
 
     // Test the gateway with Android's native HTTP stack to separate network
     // reachability from WebView rendering or JavaScript failures.
@@ -106,10 +131,12 @@ public class MainActivity extends Activity {
                 }
                 lastNativeNetworkCheck = "Native HTTP " + status + "; type=" + contentType +
                         "; first bytes=" + sample + "; " + (System.currentTimeMillis() - started) + " ms";
+                refreshDiagnosticOverlay();
             } catch (Exception error) {
                 lastNativeNetworkCheck = "Native request failed: " + error.getClass().getSimpleName() +
                         ": " + String.valueOf(error.getMessage()) + "; " +
                         (System.currentTimeMillis() - started) + " ms";
+                refreshDiagnosticOverlay();
             } finally {
                 if (connection != null) connection.disconnect();
             }
@@ -360,7 +387,8 @@ public class MainActivity extends Activity {
         nativeDiagnosticOverlay.setGravity(Gravity.CENTER);
         nativeDiagnosticOverlay.setPadding(28, 28, 28, 28);
         nativeDiagnosticOverlay.setBackgroundColor(0xFF101A35);
-        nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
+        nativeDiagnosticOverlay.setVisibility(android.view.View.VISIBLE);
+        nativeDiagnosticOverlay.setText("SNICHAT — ДИАГНОСТИКА ЗАПУСКА\\n\\nСоздаю WebView и проверяю соединение с сервером...");
         nativeDiagnosticOverlay.setOnClickListener(v -> {
             nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
             cancelConnectionRetry();
@@ -422,6 +450,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
+                diagnosticPageState = "WebView: onPageStarted; URL=" + url;
+                refreshDiagnosticOverlay();
                 if (!showingErrorPage && url != null && url.startsWith(APP_URL)) {
                     startupCheckGeneration++;
                     startPageLoadWatchdog();
@@ -435,6 +465,8 @@ public class MainActivity extends Activity {
                     String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
                     String failing = request.getUrl() == null ? APP_URL : request.getUrl().toString();
                     int code = error == null ? 0 : error.getErrorCode();
+                    diagnosticPageState = "WebView main-frame error " + code + ": " + description + "; URL=" + failing;
+                    refreshDiagnosticOverlay();
                     scheduleConnectionRetry("WebView network error " + code + ": " + description + "\nURL: " + failing);
                 }
             }
@@ -472,6 +504,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                diagnosticPageState = "WebView: onPageFinished; URL=" + url;
+                inspectWebViewDocument();
                 if (!showingErrorPage && url != null && url.startsWith(APP_URL)) {
                     verifyAppStartup(startupCheckGeneration, 0);
                 }
@@ -494,6 +528,7 @@ public class MainActivity extends Activity {
                 if (message != null && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                     lastConsoleError = message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")";
                     if (lastConsoleError.length() > 1200) lastConsoleError = lastConsoleError.substring(0, 1200);
+                    refreshDiagnosticOverlay();
                 }
                 return true;
             }
@@ -582,6 +617,8 @@ public class MainActivity extends Activity {
         // page's localStorage-based automatic session verification.
         connectionRetryCount = 0;
         lastNativeNetworkCheck = "Проверка сети выполняется...";
+        diagnosticPageState = "WebView: loadUrl отправлен; жду сетевой ответ.";
+        refreshDiagnosticOverlay();
         runNativeNetworkCheck();
         startPageLoadWatchdog();
         webView.loadUrl(APP_URL);
