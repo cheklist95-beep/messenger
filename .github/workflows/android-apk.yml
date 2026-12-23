@@ -1,5 +1,5 @@
 name: Build Android APK
-# Diagnostic build: include complete native Xray startup error reporting.
+# Diagnostic build: include complete native Xray startup error reporting and bundled geodata.
 
 on:
   workflow_dispatch:
@@ -51,6 +51,19 @@ jobs:
           javap -classpath /tmp/libxray-classes.jar -public libXray.LibXray > /tmp/libxray-api.txt 2>&1 || true
           javap -classpath /tmp/libxray-classes.jar -public libXray.DialerController >> /tmp/libxray-api.txt 2>&1 || true
           cat /tmp/libxray-api.txt
+      - name: Download and bundle Xray geodata
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/assets/xray
+          curl -fL --retry 3 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip-lite.dat.gz' -o /tmp/geoip.dat.gz
+          curl -fL --retry 3 'https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat.gz' -o /tmp/geosite.dat.gz
+          gzip -t /tmp/geoip.dat.gz
+          gzip -t /tmp/geosite.dat.gz
+          gzip -dc /tmp/geoip.dat.gz > android/app/src/main/assets/xray/geoip.dat
+          gzip -dc /tmp/geosite.dat.gz > android/app/src/main/assets/xray/geosite.dat
+          test -s android/app/src/main/assets/xray/geoip.dat
+          test -s android/app/src/main/assets/xray/geosite.dat
+          echo "Bundled GeoIP ($(stat -c%s android/app/src/main/assets/xray/geoip.dat) bytes) and GeoSite ($(stat -c%s android/app/src/main/assets/xray/geosite.dat) bytes)."
       - name: Provision Xray profile from repository secret
         env:
           SNICHAT_XRAY_CONFIG_BASE64: ${{ secrets.SNICHAT_XRAY_CONFIG_BASE64 }}
