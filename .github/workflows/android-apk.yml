@@ -58,8 +58,18 @@ jobs:
           mkdir -p android/app/src/main/assets
           if [ -n "$SNICHAT_XRAY_CONFIG_BASE64" ]; then
             printf '%s' "$SNICHAT_XRAY_CONFIG_BASE64" | base64 --decode > android/app/src/main/assets/vpn_profile.json
+            # Strip client-only metadata and unsupported custom transport fields before passing the profile to Xray.
+            jq '
+              del(.remarks)
+              | (.outbounds[]? | select(.streamSettings != null) | del(.streamSettings.finalmask))
+              | (.inbounds[]? | select(.sniffing.domainsExcluded != null) |
+                  .sniffing.excludedDomains = (.sniffing.excludedDomains // .sniffing.domainsExcluded) |
+                  del(.sniffing.domainsExcluded))
+            ' android/app/src/main/assets/vpn_profile.json > /tmp/vpn_profile.normalized.json
+            mv /tmp/vpn_profile.normalized.json android/app/src/main/assets/vpn_profile.json
             jq -e '.outbounds | type == "array" and any(.[]; .protocol == "vless" and ((.settings.vnext // []) | length > 0))' android/app/src/main/assets/vpn_profile.json >/dev/null
-            echo "Xray profile validated and injected for this build."
+            jq -e . android/app/src/main/assets/vpn_profile.json >/dev/null
+            echo "Xray profile normalized and JSON syntax validated."
           else
             echo "::error::SNICHAT_XRAY_CONFIG_BASE64 is not configured. Refusing to build an APK without the requested VPN profile."
             exit 1
