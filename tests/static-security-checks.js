@@ -22,5 +22,5 @@ assert.doesNotMatch(server, /res\.end\(JSON\.stringify\(\{createdAt:new Date\(\)
 assert.match(server, /redis\.call\('INCR'/);
 assert.match(server, /redis\.call\('PEXPIRE'/);
 assert.match(backup, /только ваших данных/);
-assert.match(securityPlan, /current messages are \*\*not end-to-end encrypted\*\*/i);
+assert.match(securityPlan, /current Snichat messages are \*\*not end-to-end encrypted\*\*/i);
 console.log('Snichat static security checks passed.');
