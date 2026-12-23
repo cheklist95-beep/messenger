@@ -63,8 +63,8 @@ jobs:
               del(.remarks)
               | (.outbounds[]?.streamSettings? |= del(.finalmask))
               | (.inbounds[]?.sniffing? |=
-                  (if has("domainsExcluded")
-                   then .excludedDomains = (.excludedDomains // .domainsExcluded) | del(.domainsExcluded)
+                  (if has("excludedDomains")
+                   then .domainsExcluded = (.domainsExcluded // .excludedDomains) | del(.excludedDomains)
                    else . end))
             ' android/app/src/main/assets/vpn_profile.json > /tmp/vpn_profile.normalized.json
             mv /tmp/vpn_profile.normalized.json android/app/src/main/assets/vpn_profile.json
