@@ -90,16 +90,7 @@ jobs:
                        encryption: ($user.encryption // "none")}
                     + (if ($user.flow // "") != "" then {flow: $user.flow} else {} end)
                    else . end)
-              | .outbounds = ([.outbounds[] | select(.tag != "snichat-dns")] + [
-                  {tag: "snichat-dns", protocol: "dns",
-                   settings: {rewriteNetwork: "udp", rewriteAddress: "1.1.1.1", rewritePort: 53}}
-                ])
-              | .routing = (.routing // {})
-              | .routing.rules = (
-                  [{type: "field", protocol: ["dns"], outboundTag: "snichat-dns"}]
-                  + [(.routing.rules // [])[] | select(((.protocol // []) | index("dns")) == null)]
-                )
-            ' android/app/src/main/assets/vpn_profile.json > /tmp/vpn_profile.normalized.json
+              ' android/app/src/main/assets/vpn_profile.json > /tmp/vpn_profile.normalized.json
             mv /tmp/vpn_profile.normalized.json android/app/src/main/assets/vpn_profile.json
             jq -e '.outbounds | type == "array" and any(.[]; .protocol == "vless" and (.settings.address != null) and (.settings.port != null) and (.settings.id != null) and (.settings.vnext == null))' android/app/src/main/assets/vpn_profile.json >/dev/null
             jq -e . android/app/src/main/assets/vpn_profile.json >/dev/null
