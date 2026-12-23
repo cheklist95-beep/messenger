@@ -61,10 +61,11 @@ jobs:
             # Strip client-only metadata and unsupported custom transport fields before passing the profile to Xray.
             jq '
               del(.remarks)
-              | (.outbounds[]? | select(.streamSettings != null) | del(.streamSettings.finalmask))
-              | (.inbounds[]? | select(.sniffing.domainsExcluded != null) |
-                  .sniffing.excludedDomains = (.sniffing.excludedDomains // .sniffing.domainsExcluded) |
-                  del(.sniffing.domainsExcluded))
+              | (.outbounds[]?.streamSettings? |= del(.finalmask))
+              | (.inbounds[]?.sniffing? |=
+                  (if has("domainsExcluded")
+                   then .excludedDomains = (.excludedDomains // .domainsExcluded) | del(.domainsExcluded)
+                   else . end))
             ' android/app/src/main/assets/vpn_profile.json > /tmp/vpn_profile.normalized.json
             mv /tmp/vpn_profile.normalized.json android/app/src/main/assets/vpn_profile.json
             jq -e '.outbounds | type == "array" and any(.[]; .protocol == "vless" and ((.settings.vnext // []) | length > 0))' android/app/src/main/assets/vpn_profile.json >/dev/null
