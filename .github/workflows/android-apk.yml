@@ -1,4 +1,5 @@
 name: Build Android APK # edge gateway test build
+# Rebuild diagnostic APK for WebView startup fix
 
 on:
   workflow_dispatch:
