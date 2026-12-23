@@ -92,7 +92,10 @@ public class MainActivity extends Activity {
 
     private boolean ensureVpnConnected() {
         if (!XrayVpnService.isProfileConfigured(this)) {
-            return true;
+            waitingForVpnStartup = false;
+            connectionHandler.removeCallbacks(vpnStartupTimeout);
+            showConnectionError("VPN-профиль отсутствует или не содержит рабочего VLESS-сервера. Snichat заблокирован, чтобы не подключаться в обход VPN.");
+            return false;
         }
         Intent permissionIntent = VpnService.prepare(this);
         waitingForVpnStartup = true;
@@ -543,6 +546,32 @@ public class MainActivity extends Activity {
             Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             fileCallback.onReceiveValue(result);
             fileCallback = null;
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // Keep the tunnel strictly scoped to the foreground Snichat app.
+        // Android's VPN consent screen temporarily backgrounds this Activity;
+        // do not stop the service while that system permission flow is active.
+        if (!isChangingConfigurations() && !isFinishing() && !vpnPermissionInProgress) {
+            vpnStoppedForBackground = true;
+            initialPageLoaded = false;
+            resetConnectionRetries();
+            stopService(new Intent(this, XrayVpnService.class));
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (vpnStoppedForBackground && !isFinishing()) {
+            vpnStoppedForBackground = false;
+            resetConnectionRetries();
+            initialPageLoaded = false;
+            boolean loadWithoutVpn = ensureVpnConnected();
+            if (loadWithoutVpn) loadInitialPage();
         }
     }
 
