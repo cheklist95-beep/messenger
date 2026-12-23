@@ -1,4 +1,5 @@
 name: Build Android APK
+# Diagnostic build: include complete native Xray startup error reporting.
 
 on:
   workflow_dispatch:
