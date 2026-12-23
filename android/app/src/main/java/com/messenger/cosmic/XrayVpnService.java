@@ -15,6 +15,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 
 import libXray.DialerController;
@@ -63,6 +65,32 @@ public class XrayVpnService extends VpnService {
         }
     }
 
+    private File provisionXrayAssets() throws Exception {
+        File directory = new File(getFilesDir(), "xray");
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IllegalStateException("Не удалось создать каталог ресурсов Xray");
+        }
+        copyAsset("xray/geoip.dat", new File(directory, "geoip.dat"));
+        copyAsset("xray/geosite.dat", new File(directory, "geosite.dat"));
+        File geoip = new File(directory, "geoip.dat");
+        File geosite = new File(directory, "geosite.dat");
+        if (!geoip.isFile() || geoip.length() == 0 || !geosite.isFile() || geosite.length() == 0) {
+            throw new IllegalStateException("Файлы геоданных Xray отсутствуют или пусты");
+        }
+        return directory;
+    }
+
+    private void copyAsset(String assetName, File destination) throws Exception {
+        if (destination.isFile() && destination.length() > 0) return;
+        try (InputStream input = getAssets().open(assetName);
+             FileOutputStream output = new FileOutputStream(destination)) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -92,6 +120,8 @@ public class XrayVpnService extends VpnService {
                 stopSelf();
                 return;
             }
+
+            File assetDirectory = provisionXrayAssets();
 
             Builder builder = new Builder()
                     .setSession("Snichat VPN")
@@ -139,6 +169,7 @@ public class XrayVpnService extends VpnService {
             JSONObject env = profile.optJSONObject("env");
             if (env == null) env = new JSONObject();
             env.put("xray.tun.fd", String.valueOf(tunInterface.getFd()));
+            env.put("xray.location.asset", assetDirectory.getAbsolutePath());
             profile.put("env", env);
 
             JSONObject payload = new JSONObject();
