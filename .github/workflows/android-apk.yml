@@ -50,6 +50,20 @@ jobs:
           javap -classpath /tmp/libxray-classes.jar -public libXray.LibXray > /tmp/libxray-api.txt 2>&1 || true
           javap -classpath /tmp/libxray-classes.jar -public libXray.DialerController >> /tmp/libxray-api.txt 2>&1 || true
           cat /tmp/libxray-api.txt
+      - name: Provision Xray profile from repository secret
+        env:
+          SNICHAT_XRAY_CONFIG_BASE64: ${{ secrets.SNICHAT_XRAY_CONFIG_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/assets
+          if [ -n "$SNICHAT_XRAY_CONFIG_BASE64" ]; then
+            printf '%s' "$SNICHAT_XRAY_CONFIG_BASE64" | base64 --decode > android/app/src/main/assets/vpn_profile.json
+            jq -e '.outbounds | type == "array" and any(.[]; .protocol == "vless" and ((.settings.vnext // []) | length > 0))' android/app/src/main/assets/vpn_profile.json >/dev/null
+            echo "Xray profile validated and injected for this build."
+          else
+            printf '%s\\n' '{"outbounds":[]}' > android/app/src/main/assets/vpn_profile.json
+            echo "No Xray profile secret configured; app will continue without auto-VPN."
+          fi
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: android
