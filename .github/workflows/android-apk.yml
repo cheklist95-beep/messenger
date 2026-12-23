@@ -30,6 +30,22 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Fetch pinned Xray runtime
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/libs /tmp/libxray
+          curl -fL --retry 3 'https://github.com/XTLS/libXray/releases/download/v26.12.22/libxray-android.zip' -o /tmp/libxray-android.zip
+          echo '7625550ef0fae72b5687caf4966bb85341fd0f040c70b51d1e3aadbaac300c00  /tmp/libxray-android.zip' | sha256sum -c -
+          unzip -q /tmp/libxray-android.zip -d /tmp/libxray
+          AAR="$(find /tmp/libxray -type f -name '*.aar' | head -n 1)"
+          test -n "$AAR"
+          cp "$AAR" android/app/libs/libXray.aar
+          echo "Selected Xray AAR: $AAR"
+          unzip -p android/app/libs/libXray.aar classes.jar > /tmp/libxray-classes.jar
+          jar tf /tmp/libxray-classes.jar | grep -E 'LibXray|ProcessFinder|TunFlowAdmission|DialerController' | tee /tmp/libxray-api-classes.txt
+          javap -classpath /tmp/libxray-classes.jar -public libXray.LibXray > /tmp/libxray-api.txt 2>&1 || true
+          javap -classpath /tmp/libxray-classes.jar -public libXray.DialerController >> /tmp/libxray-api.txt 2>&1 || true
+          cat /tmp/libxray-api.txt
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
         working-directory: android
