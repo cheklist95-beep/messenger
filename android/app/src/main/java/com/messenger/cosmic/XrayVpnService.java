@@ -146,12 +146,12 @@ public class XrayVpnService extends VpnService {
             request.put("method", "runXray");
             request.put("payload", payload);
 
-            coreStarted = true;
             String responseText = LibXray.invoke(request.toString());
             JSONObject response = new JSONObject(responseText);
             if (!response.optBoolean("success", false)) {
                 throw new IllegalStateException(response.optString("error", "Xray не запустился"));
             }
+            coreStarted = true;
 
             updateNotification("VPN Snichat подключён");
             broadcastState(ACTION_CONNECTED, "VPN Snichat подключён");
