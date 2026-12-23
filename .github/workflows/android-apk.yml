@@ -61,8 +61,8 @@ jobs:
             jq -e '.outbounds | type == "array" and any(.[]; .protocol == "vless" and ((.settings.vnext // []) | length > 0))' android/app/src/main/assets/vpn_profile.json >/dev/null
             echo "Xray profile validated and injected for this build."
           else
-            printf '%s\\n' '{"outbounds":[]}' > android/app/src/main/assets/vpn_profile.json
-            echo "No Xray profile secret configured; app will continue without auto-VPN."
+            echo "::error::SNICHAT_XRAY_CONFIG_BASE64 is not configured. Refusing to build an APK without the requested VPN profile."
+            exit 1
           fi
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
