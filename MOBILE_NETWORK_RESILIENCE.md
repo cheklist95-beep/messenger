@@ -4,21 +4,21 @@
 
 - Android WebView retries the main document after transient network failures, using bounded backoff (1, 2, 4, 8, 15 seconds).
 - HTTP 5xx, 408 and 429 responses are retried. TLS certificate errors are not bypassed.
-- The Android test build targets `https://snichat.cheklist95.workers.dev/` as its HTTPS gateway. The Worker must be deployed and its health endpoint verified before distributing this APK.
+- The Android test build connects directly to the existing Render HTTPS origin `https://messenger-ovzp.onrender.com/`. The Cloudflare Worker is not the active Android route because the earlier mobile-network branch deliberately returned to the direct Render origin.
 - `cloudflare/worker.js` is a fixed-upstream HTTPS reverse gateway for the existing Snichat backend. It does not accept an arbitrary upstream URL and does not expose backend secrets.
 
 ## Deployment and verification
 
-1. Deploy the Worker source from `cloudflare/worker.js` to the Cloudflare Worker named `snichat` in the Cloudflare account that owns the `cheklist95.workers.dev` subdomain.
-2. The health endpoint is `https://snichat.cheklist95.workers.dev/__snichat_gateway_health`. A JSON response with `"ok": true` confirms only that the Worker responds.
+1. Confirm the Render health endpoint and app homepage respond over the target mobile operator with VPN disabled.
+2. Check both the homepage and authenticated API requests; an HTTP homepage response alone does not prove that login, chat, media or SSE work.
 3. The Android test APK must be built from the current `mobile-network-resilience` branch after the Worker hostname was added to `MainActivity.java`.
 4. Install that APK and test on the target mobile operator with VPN disabled. Test login, chat loading, sending messages, photos and files.
 5. Keep the change isolated until the real-device test passes.
 
 ## Important limits
 
-- This gateway forwards HTTPS requests to the existing Render backend; it does not migrate data or replace Render.
+- The app still depends on the existing Render backend; no server migration or VPN tunnel is involved.
 - Cloudflare Workers has a free tier, but quotas and terms can change. No service is guaranteed to be free or reachable on every Russian mobile operator.
-- If the operator blocks the Worker hostname, this route will not help. A second independently hosted gateway would then be needed.
+- Render Free may sleep after inactivity, so the first connection can be slow. Startup retries are bounded and do not bypass TLS or network restrictions.
 - The health check does not prove that the mobile operator allows the route or that the upstream application is healthy.
 - Do not merge this branch into `main` or change the Render service until the new APK and gateway are verified.
