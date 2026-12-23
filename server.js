@@ -283,7 +283,7 @@ const server=http.createServer(async(req,res)=>{
           }
         }
       }
-      delete db.users[me];delete db.profiles[me];delete db.inbox[me];delete db.subs[me];delete db.fcmTokens[me];delete db.presence[me];delete db.blocks[me];delete livePresence[me];
+      delete db.users[me];delete db.profiles[me];delete db.inbox[me];delete db.subs[me];delete db.fcmTokens[me];delete db.presence[me];delete db.blocks[me];delete livePresence[me];(live[me]||[]).forEach(connection=>{try{connection.end()}catch(_){}});delete live[me];
       for(const [owner,blocked] of Object.entries(db.blocks||{}))if(blocked)delete blocked[me];
       for(const [owner,messages] of Object.entries(db.inbox||{}))db.inbox[owner]=(messages||[]).filter(m=>String(m.from)!==me&&!ownedGroupSet.has(String(m.groupId||'')));
       for(const [key,item] of Object.entries(db.messageHistory||{})){
@@ -293,6 +293,7 @@ const server=http.createServer(async(req,res)=>{
       for(const id of ownedGroups)delete db.groups[id];
       for(const g of Object.values(db.groups||{}))if(g&&Array.isArray(g.members))g.members=g.members.filter(x=>x!==me);
       save();
+      try{await flush()}catch(e){console.log('account deletion persistence failed:',e.message);res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Не удалось надёжно сохранить удаление. Повторите попытку позже.'}));return}
       if(SB&&SBK)for(const [bucket,paths] of Object.entries(mediaDeletes))for(let i=0;i<paths.length;i+=100){
         try{await sb('/object/'+bucket,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:paths.slice(i,i+100)})})}
         catch(e){console.log('account media cleanup deferred:',e.message)}
