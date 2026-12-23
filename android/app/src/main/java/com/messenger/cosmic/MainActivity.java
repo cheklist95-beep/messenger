@@ -64,6 +64,8 @@ public class MainActivity extends Activity {
     private boolean waitingForVpnStartup = false;
     private boolean initialPageLoaded = false;
     private boolean vpnReceiverRegistered = false;
+    private boolean vpnStoppedForBackground = false;
+    private boolean vpnPermissionInProgress = false;
     private final BroadcastReceiver vpnStateReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (intent == null) return;
@@ -96,6 +98,7 @@ public class MainActivity extends Activity {
         waitingForVpnStartup = true;
         connectionHandler.postDelayed(vpnStartupTimeout, 60000L);
         if (permissionIntent != null) {
+            vpnPermissionInProgress = true;
             startActivityForResult(permissionIntent, VPN_PERMISSION_REQUEST);
         } else {
             startVpnService();
@@ -527,6 +530,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == VPN_PERMISSION_REQUEST) {
+            vpnPermissionInProgress = false;
             if (resultCode == RESULT_OK) startVpnService();
             else {
                 waitingForVpnStartup = false;
