@@ -22,6 +22,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -52,6 +54,30 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
+    private final Handler connectionHandler = new Handler(Looper.getMainLooper());
+    private int connectionRetryCount = 0;
+    private boolean connectionRetryPending = false;
+    private static final long[] CONNECTION_RETRY_DELAYS_MS = {1500L, 3000L, 6000L, 10000L, 15000L, 20000L};
+
+    private void resetConnectionRetries() {
+        connectionHandler.removeCallbacksAndMessages(null);
+        connectionRetryCount = 0;
+        connectionRetryPending = false;
+    }
+
+    private void retryMainFrame(String details) {
+        if (webView == null || isFinishing() || connectionRetryPending) return;
+        if (connectionRetryCount >= CONNECTION_RETRY_DELAYS_MS.length) {
+            showConnectionError(details);
+            return;
+        }
+        long delay = CONNECTION_RETRY_DELAYS_MS[connectionRetryCount++];
+        connectionRetryPending = true;
+        connectionHandler.postDelayed(() -> {
+            connectionRetryPending = false;
+            if (webView != null && !isFinishing()) webView.loadUrl(APP_URL);
+        }, delay);
+    }
 
     private class NativePushBridge {
         @JavascriptInterface public void requestContacts() {
@@ -68,7 +94,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void retryConnection() {
             runOnUiThread(() -> {
-                if (webView != null) webView.loadUrl(APP_URL);
+                if (webView != null) { resetConnectionRetries(); webView.loadUrl(APP_URL); }
             });
         }
         @JavascriptInterface public void savePhotoToGallery(String photoUrl) {
@@ -268,7 +294,7 @@ public class MainActivity extends Activity {
                 super.onReceivedError(view, request, error);
                 if (request.isForMainFrame()) {
                     String description = error == null ? "Ошибка сети" : String.valueOf(error.getDescription());
-                    showConnectionError(description);
+                    retryMainFrame(description);
                 }
             }
 
@@ -284,7 +310,12 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request.isForMainFrame()) {
-                    showConnectionError("Ошибка сервера: HTTP " + response.getStatusCode());
+                    int status = response.getStatusCode();
+                    if (status >= 500 || status == 429) {
+                        retryMainFrame("Сервер временно занят: HTTP " + status);
+                    } else {
+                        showConnectionError("Сервер вернул HTTP " + status);
+                    }
                 }
             }
 
@@ -297,7 +328,10 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url != null && url.startsWith(APP_URL)) refreshFcmToken();
+                if (url != null && url.startsWith(APP_URL)) {
+                    resetConnectionRetries();
+                    refreshFcmToken();
+                }
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -439,6 +473,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
+        connectionHandler.removeCallbacksAndMessages(null);
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
