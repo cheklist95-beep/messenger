@@ -375,7 +375,7 @@ public class MainActivity extends Activity {
                 value -> {
                     if (webView == null || isFinishing() || generation != startupCheckGeneration || showingErrorPage) return;
                     if (!expectedUrl.equals(webView.getUrl())) return;
-                    if (value != null && value.contains("\\"ready\\":true") && value.contains("\\"url\\":\\"https://messenger-ovzp.onrender.com")) {
+                    if (value != null && value.contains("ready") && value.contains("true") && value.contains("messenger-ovzp.onrender.com")) {
                         appStartupReady = true;
                         cancelConnectionRetry();
                         connectionRetryCount = 0;
