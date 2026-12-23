@@ -81,10 +81,12 @@ public class MainActivity extends Activity {
     private volatile String lastNativeNetworkCheck = "Проверка сети ещё не завершена.";
     private volatile String diagnosticPageState = "WebView: ожидаю первый callback.";
     private volatile String diagnosticJsState = "JavaScript: проверка ещё не выполнялась.";
+    private volatile boolean appStartupReady = false;
 
     private void refreshDiagnosticOverlay() {
         runOnUiThread(() -> {
             if (nativeDiagnosticOverlay == null || showingErrorPage) return;
+            if (appStartupReady) { nativeDiagnosticOverlay.setVisibility(android.view.View.GONE); return; }
             nativeDiagnosticOverlay.setText("SNICHAT — ДИАГНОСТИКА ЗАПУСКА\\n\\n" +
                     "Адрес: " + APP_URL + "\\n\\n" + diagnosticPageState + "\\n" +
                     diagnosticJsState + "\\n\\n" + lastNativeNetworkCheck + "\\n\\n" +
@@ -189,6 +191,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 cancelConnectionRetry();
                 connectionRetryCount = 0;
+                appStartupReady = false;
                 showingErrorPage = false;
                 if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
                 if (webView != null) {
@@ -356,6 +359,7 @@ public class MainActivity extends Activity {
                 value -> {
                     if (webView == null || isFinishing() || generation != startupCheckGeneration || showingErrorPage) return;
                     if ("true".equals(value)) {
+                        appStartupReady = true;
                         cancelConnectionRetry();
                         connectionRetryCount = 0;
                         if (nativeDiagnosticOverlay != null) nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
@@ -393,6 +397,7 @@ public class MainActivity extends Activity {
             nativeDiagnosticOverlay.setVisibility(android.view.View.GONE);
             cancelConnectionRetry();
             connectionRetryCount = 0;
+            appStartupReady = false;
             showingErrorPage = false;
             webView.stopLoading();
             webView.loadUrl(APP_URL);
@@ -616,6 +621,7 @@ public class MainActivity extends Activity {
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
         connectionRetryCount = 0;
+        appStartupReady = false;
         lastNativeNetworkCheck = "Проверка сети выполняется...";
         diagnosticPageState = "WebView: loadUrl отправлен; жду сетевой ответ.";
         refreshDiagnosticOverlay();
