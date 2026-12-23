@@ -98,6 +98,7 @@ public class XrayVpnService extends VpnService {
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("8.8.8.8")
                     .addRoute("0.0.0.0", 0);
+            builder.addAllowedApplication(getPackageName());
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 builder.addAddress("fd77:77::1", 128);
