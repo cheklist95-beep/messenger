@@ -1,0 +1,241 @@
+package com.messenger.cosmic;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.net.VpnService;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+
+import libXray.DialerController;
+import libXray.LibXray;
+
+public class XrayVpnService extends VpnService {
+    public static final String ACTION_START = "com.messenger.cosmic.vpn.START";
+    public static final String ACTION_STOP = "com.messenger.cosmic.vpn.STOP";
+    private static final String CHANNEL_ID = "snichat_vpn";
+    private static final int NOTIFICATION_ID = 8701;
+
+    private ParcelFileDescriptor tunInterface;
+    private DialerController dialerController;
+    private boolean coreStarted;
+
+    public static boolean isProfileConfigured(android.content.Context context) {
+        try {
+            JSONObject profile = readProfile(context);
+            JSONArray outbounds = profile.optJSONArray("outbounds");
+            if (outbounds == null || outbounds.length() == 0) return false;
+            for (int i = 0; i < outbounds.length(); i++) {
+                JSONObject outbound = outbounds.optJSONObject(i);
+                if (outbound != null && "vless".equalsIgnoreCase(outbound.optString("protocol"))) {
+                    JSONObject settings = outbound.optJSONObject("settings");
+                    JSONArray servers = settings == null ? null : settings.optJSONArray("vnext");
+                    if (servers != null && servers.length() > 0) return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private static JSONObject readProfile(android.content.Context context) throws Exception {
+        try (InputStream input = context.getAssets().open("vpn_profile.json");
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            return new JSONObject(output.toString("UTF-8"));
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopVpn();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        startForeground(NOTIFICATION_ID, buildNotification("Подключаем защищённое соединение"));
+        if (!coreStarted) new Thread(this::startVpn, "snichat-xray-start").start();
+        return START_STICKY;
+    }
+
+    private void startVpn() {
+        try {
+            if (!isProfileConfigured(this)) {
+                notifyFailure("VPN-профиль не настроен");
+                stopSelf();
+                return;
+            }
+
+            Builder builder = new Builder()
+                    .setSession("Snichat VPN")
+                    .setMtu(1500)
+                    .addAddress("10.77.0.1", 32)
+                    .addDnsServer("1.1.1.1")
+                    .addDnsServer("8.8.8.8")
+                    .addRoute("0.0.0.0", 0);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                builder.addAddress("fd77:77::1", 128);
+                builder.addDnsServer("2606:4700:4700::1111");
+                builder.addRoute("::", 0);
+            }
+
+            tunInterface = builder.establish();
+            if (tunInterface == null) throw new IllegalStateException("Android не создал VPN-интерфейс");
+
+            dialerController = new DialerController() {
+                @Override
+                public boolean protectFd(long fd) {
+                    return XrayVpnService.this.protect((int) fd);
+                }
+            };
+
+            LibXray.registerDialerController(dialerController);
+            LibXray.setDNS(dialerController, "1.1.1.1:53");
+
+            JSONObject profile = readProfile(this);
+            JSONArray inbounds = profile.optJSONArray("inbounds");
+            if (inbounds == null) inbounds = new JSONArray();
+            JSONObject tun = new JSONObject();
+            tun.put("tag", "snichat-tun");
+            tun.put("port", 0);
+            tun.put("protocol", "tun");
+            JSONObject tunSettings = new JSONObject();
+            tunSettings.put("name", "snichat0");
+            tunSettings.put("mtu", 1500);
+            tun.put("settings", tunSettings);
+            inbounds.put(tun);
+            profile.put("inbounds", inbounds);
+
+            JSONObject env = profile.optJSONObject("env");
+            if (env == null) env = new JSONObject();
+            env.put("xray.tun.fd", String.valueOf(tunInterface.getFd()));
+            profile.put("env", env);
+
+            JSONObject payload = new JSONObject();
+            payload.put("xrayJson", profile.toString());
+            JSONObject request = new JSONObject();
+            request.put("apiVersion", 3);
+            request.put("method", "runXray");
+            request.put("payload", payload);
+
+            String responseText = LibXray.invoke(request.toString());
+            JSONObject response = new JSONObject(responseText);
+            if (!response.optBoolean("success", false)) {
+                throw new IllegalStateException(response.optString("error", "Xray не запустился"));
+            }
+
+            coreStarted = true;
+            updateNotification("VPN Snichat подключён");
+        } catch (Exception error) {
+            stopCore();
+            closeTun();
+            notifyFailure("VPN не запущен: " + error.getMessage());
+            stopSelf();
+        }
+    }
+
+    private void stopCore() {
+        if (!coreStarted) return;
+        try {
+            JSONObject request = new JSONObject();
+            request.put("apiVersion", 3);
+            request.put("method", "stopXray");
+            request.put("payload", new JSONObject());
+            LibXray.invoke(request.toString());
+        } catch (Exception ignored) {
+        } finally {
+            coreStarted = false;
+            try {
+                LibXray.resetDNS();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void closeTun() {
+        if (tunInterface != null) {
+            try {
+                tunInterface.close();
+            } catch (Exception ignored) {
+            }
+            tunInterface = null;
+        }
+    }
+
+    private void stopVpn() {
+        stopCore();
+        closeTun();
+        stopForeground(true);
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null && manager.getNotificationChannel(CHANNEL_ID) == null) {
+                NotificationChannel channel = new NotificationChannel(
+                        CHANNEL_ID, "VPN Snichat", NotificationManager.IMPORTANCE_LOW);
+                channel.setDescription("Состояние защищённого соединения Snichat");
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private Notification buildNotification(String text) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        return builder.setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("Snichat VPN")
+                .setContentText(text)
+                .setOngoing(true)
+                .build();
+    }
+
+    private void updateNotification(String text) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification(text));
+    }
+
+    private void notifyFailure(String text) {
+        updateNotification(text == null ? "Не удалось подключить VPN" : text);
+        android.os.Handler handler = new android.os.Handler(getMainLooper());
+        handler.post(() -> Toast.makeText(this, text == null ? "Не удалось подключить VPN" : text,
+                Toast.LENGTH_LONG).show());
+    }
+
+    @Override
+    public void onRevoke() {
+        stopVpn();
+        stopSelf();
+        super.onRevoke();
+    }
+
+    @Override
+    public void onDestroy() {
+        stopVpn();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return super.onBind(intent);
+    }
+}
