@@ -1,5 +1,5 @@
 name: Build Android APK
-# Diagnostic build: include complete native Xray startup error reporting and bundled geodata.
+# Diagnostic build: bundle and verify Xray geodata inside the APK; include native startup errors.
 
 on:
   workflow_dispatch:
