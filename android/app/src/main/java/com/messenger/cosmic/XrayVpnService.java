@@ -289,6 +289,14 @@ public class XrayVpnService extends VpnService {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Stop the app-scoped tunnel when the user removes Snichat from Recents.
+        stopVpn();
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public void onRevoke() {
         stopVpn();
         stopSelf();
