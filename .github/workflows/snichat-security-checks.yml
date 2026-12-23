@@ -1,0 +1,24 @@
+name: Snichat isolated security checks
+
+on:
+  pull_request:
+    branches:
+      - snichat-clean-user-vpn-base
+  push:
+    branches:
+      - snichat-security-accounts-reliability
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Check frontend syntax and security invariants
+        run: node tests/static-security-checks.js

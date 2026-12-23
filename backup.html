@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Резервная копия мессенджера</title>
+<title>Экспорт данных Snichat мессенджера</title>
 <style>body{font:16px system-ui;max-width:520px;margin:12vh auto;padding:24px;color:#172033;background:#f4f6fb}main{background:white;padding:24px;border-radius:20px;box-shadow:0 8px 28px #20305a18}button{padding:14px 18px;border:0;border-radius:12px;background:#526dff;color:white;font-weight:700;font-size:16px;width:100%}p{line-height:1.5;color:#59647a}#status{margin-top:16px}</style>
-<main><h2>Резервная копия</h2><p>Создастся файл с копией базы мессенджера: аккаунтами, переписками и настройками. Файл содержит конфиденциальные данные. Храните его в безопасном месте и никому не отправляйте.</p><button id="backup">Скачать резервную копию</button><p id="status">Откройте эту страницу в том же браузере, где вы вошли в мессенджер.</p></main>
+<main><h2>Резервная копия</h2><p>Создастся экспорт только ваших данных: профиля, переписок, групп и вложений (метаданные). Пароль, токены доступа и данные других аккаунтов в файл не попадают. Сам файл всё равно содержит личную информацию — храните его безопасно.</p><button id="backup">Скачать мои данные</button><p id="status">Откройте эту страницу в том же браузере, где вы вошли в мессенджер.</p></main>
 <script>
 const button=document.getElementById('backup'),status=document.getElementById('status');
 button.onclick=async()=>{
@@ -14,7 +14,7 @@ button.onclick=async()=>{
   if(!r.ok)throw new Error(r.status===403?'Сессия не подтверждена. Войдите в мессенджер заново.':'Не удалось создать копию. Код: '+r.status);
   const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='messenger-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
-  status.textContent='Копия скачана. Не отправляйте этот файл никому: в нём есть конфиденциальные данные.';
+  status.textContent='Экспорт скачан. В нём только ваши данные; храните файл безопасно.';
  }catch(e){status.textContent=e.message||'Ошибка создания копии.'}
  finally{button.disabled=false}
 };

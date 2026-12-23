@@ -7,7 +7,20 @@ const rate=new Map();
 const hashToken=t=>crypto.createHash('sha256').update(String(t)).digest('hex');
 const passwordHash=(p,s)=>new Promise((resolve,reject)=>crypto.scrypt(p,s,64,(e,k)=>e?reject(e):resolve(k.toString('hex'))));
 const validPhone=m=>/^\d{7,15}$/.test(String(m||''));
-function limited(key,max=8,windowMs=15*60*1000){const now=Date.now();if(rate.size>5000){for(const [k,v] of rate)if(!v.length||now-v[v.length-1]>windowMs)rate.delete(k)}const a=(rate.get(key)||[]).filter(t=>now-t<windowMs);if(a.length>=max){rate.set(key,a);return false}a.push(now);rate.set(key,a);return true;}
+async function limited(key,max=8,windowMs=15*60*1000){
+  if(UP){
+    try{
+      const script="local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]); end; return n";
+      const count=Number(await up(['EVAL',script,'1','snichat:rate:'+String(key),String(windowMs)]));
+      return Number.isFinite(count)&&count<=max;
+    }catch(e){console.log('distributed rate limiter unavailable:',e.message);return false}
+  }
+  const now=Date.now();
+  if(rate.size>5000){for(const [k,v] of rate)if(!v.length||now-v[v.length-1]>windowMs)rate.delete(k)}
+  const a=(rate.get(key)||[]).filter(t=>now-t<windowMs);
+  if(a.length>=max){rate.set(key,a);return false}
+  a.push(now);rate.set(key,a);return true;
+}
 async function sb(path,options={}){
   if(!SB||!SBK)throw new Error('Supabase не настроен: проверьте SUPABASE_URL и SUPABASE_SECRET_KEY');
   const r=await fetch(SB+'/storage/v1'+path,{...options,headers:{apikey:SBK,Authorization:'Bearer '+SBK,...(options.headers||{})}});
@@ -169,7 +182,7 @@ const server=http.createServer(async(req,res)=>{
       if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
       const phone=String(b.phone||'').replace(/\D/g,'');
       if(!validPhone(phone)||phone===String(b.me)){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Введите полный номер с кодом страны'}));return}
-      if(!limited('contact-find|'+String(b.me),20,15*60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много поисков. Попробуйте через 15 минут.'}));return}
+      if(!await limited('contact-find|'+String(b.me),20,15*60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много поисков. Попробуйте через 15 минут.'}));return}
       const user=db.users[phone],profile=db.profiles[phone]||{};
       if(!user){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({found:false}));return}
       const name=String(profile.name||(user&&typeof user==='object'?user.name:'')||'').trim().slice(0,30);
@@ -188,7 +201,7 @@ const server=http.createServer(async(req,res)=>{
     if(u.pathname==='/auth/register'||u.pathname==='/auth/login'){
       const me=String(b.me||''),pw=String(b.password||''),ip=req.socket.remoteAddress||'unknown';
       if(!validPhone(me)||pw.length<10||pw.length>128){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Введите корректный номер и пароль от 10 до 128 символов'}));return}
-      if(!limited(ip+'|'+me,8)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много попыток. Попробуйте позже.'}));return}
+      if(!await limited(ip+'|'+me,8)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много попыток. Попробуйте позже.'}));return}
       let user=db.users[me];
       if(u.pathname==='/auth/register'){
         if(user&&typeof user!=='string'){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Аккаунт уже существует. Войдите.'}));return}
@@ -214,8 +227,8 @@ const server=http.createServer(async(req,res)=>{
       const installKey=crypto.createHash('sha256').update(installId).digest('hex').slice(0,24);
       // Mobile carrier NATs can serve many legitimate devices; apply a broad IP ceiling
       // and a tighter per-installation ceiling instead of blocking the entire shared IP.
-      if(!limited('vpn-bootstrap-ip|'+ipKey,1000,60*60*1000)
-          || !limited('vpn-bootstrap-install|'+installKey,20,60*60*1000)){
+      if(!await limited('vpn-bootstrap-ip|'+ipKey,1000,60*60*1000)
+          || !await limited('vpn-bootstrap-install|'+installKey,20,60*60*1000)){
         res.writeHead(429,{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':'3600'}).end(JSON.stringify({error:'Слишком частые запросы VPN-профиля'}));return;
       }
       const raw=process.env.SNICHAT_AVS_PROFILE_DE_LTE_2;
@@ -239,9 +252,68 @@ const server=http.createServer(async(req,res)=>{
       db.fcmTokens[b.me]=[token,...tokens.filter(x=>x!==token)].slice(0,5);save();
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true}));return;
     }
+    if(u.pathname==='/auth/password/change'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
+      const current=String(b.currentPassword||''),next=String(b.newPassword||'');
+      const user=db.users[b.me];
+      if(!user||typeof user!=='object'||!user.passwordHash||!user.salt){res.writeHead(404,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Аккаунт не найден или требует восстановления'}));return}
+      if(next.length<10||next.length>128){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Новый пароль должен содержать от 10 до 128 символов'}));return}
+      if(!await limited('password-change|'+String(b.me),5,60*60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много попыток смены пароля. Попробуйте позже.'}));return}
+      const candidate=await passwordHash(current,user.salt);
+      if(!crypto.timingSafeEqual(Buffer.from(candidate,'hex'),Buffer.from(user.passwordHash,'hex'))){res.writeHead(401,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Текущий пароль неверен'}));return}
+      const salt=crypto.randomBytes(16).toString('hex'),passwordHashValue=await passwordHash(next,salt),token=crypto.randomBytes(32).toString('hex');
+      user.salt=salt;user.passwordHash=passwordHashValue;user.tokenHashes=[hashToken(token)];delete user.tokenHash;user.passwordChangedAt=Date.now();save();
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,token,revokedOtherSessions:true}));return;
+    }
+    if(u.pathname==='/auth/account/delete'){
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
+      const password=String(b.password||''),user=db.users[b.me];
+      if(!user||typeof user!=='object'||!user.passwordHash||!user.salt){res.writeHead(404,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Аккаунт не найден или требует восстановления'}));return}
+      if(!await limited('account-delete|'+String(b.me),3,60*60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком много попыток удаления аккаунта'}));return}
+      const candidate=await passwordHash(password,user.salt);
+      if(!crypto.timingSafeEqual(Buffer.from(candidate,'hex'),Buffer.from(user.passwordHash,'hex'))){res.writeHead(401,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Пароль неверен'}));return}
+      const me=String(b.me),ownedGroups=Object.values(db.groups||{}).filter(g=>g&&g.owner===me).map(g=>g.id),ownedGroupSet=new Set(ownedGroups);
+      const mediaDeletes={};
+      for(const [store,bucket] of [[db.photos,PHOTO_BUCKET],[db.videos,PHOTO_BUCKET],[db.audios,AUDIO_BUCKET]]){
+        for(const [id,item] of Object.entries(store||{})){
+          const dm=item&&typeof item.chat==='string'&&item.chat.split('_').includes(me);
+          const ownGroup= item&&item.groupId&&ownedGroupSet.has(item.groupId);
+          const sentByMe=item&&item.from===me;
+          if(dm||ownGroup||sentByMe){
+            if(item.path)(mediaDeletes[bucket]||(mediaDeletes[bucket]=[])).push(item.path);
+            delete store[id];
+          }
+        }
+      }
+      delete db.users[me];delete db.profiles[me];delete db.inbox[me];delete db.subs[me];delete db.fcmTokens[me];delete db.presence[me];delete db.blocks[me];delete livePresence[me];(live[me]||[]).forEach(connection=>{try{connection.end()}catch(_){}});delete live[me];
+      for(const [owner,blocked] of Object.entries(db.blocks||{}))if(blocked)delete blocked[me];
+      for(const [owner,messages] of Object.entries(db.inbox||{}))db.inbox[owner]=(messages||[]).filter(m=>String(m.from)!==me&&!ownedGroupSet.has(String(m.groupId||'')));
+      for(const [key,item] of Object.entries(db.messageHistory||{})){
+        const dm=item&&typeof item.chat==='string'&&!item.chat.startsWith('g:')&&item.chat.split('_').includes(me);
+        if(dm||item&&item.from===me||item&&item.chat&&item.chat.startsWith('g:')&&ownedGroupSet.has(item.chat.slice(2)))delete db.messageHistory[key];
+      }
+      for(const id of ownedGroups)delete db.groups[id];
+      for(const g of Object.values(db.groups||{}))if(g&&Array.isArray(g.members))g.members=g.members.filter(x=>x!==me);
+      save();
+      try{await flush()}catch(e){console.log('account deletion persistence failed:',e.message);res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Не удалось надёжно сохранить удаление. Повторите попытку позже.'}));return}
+      if(SB&&SBK)for(const [bucket,paths] of Object.entries(mediaDeletes))for(let i=0;i<paths.length;i+=100){
+        try{await sb('/object/'+bucket,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:paths.slice(i,i+100)})})}
+        catch(e){console.log('account media cleanup deferred:',e.message)}
+      }
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,accountDeleted:true}));return;
+    }
     if(u.pathname==='/backup/export'){
-      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="messenger-backup-'+new Date().toISOString().slice(0,10)+'.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-      res.end(JSON.stringify({createdAt:new Date().toISOString(),database:db}));
+      if(!auth(b.me,b.tok)){res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({error:'Сессия недействительна'}));return}
+      const me=String(b.me),user=db.users[me]&&typeof db.users[me]==='object'?db.users[me]:{};
+      const {salt,passwordHash,tokenHash,tokenHashes,...safeAccount}=user;
+      const groups=Object.values(db.groups||{}).filter(g=>g&&Array.isArray(g.members)&&g.members.includes(me));
+      const groupIds=new Set(groups.map(g=>String(g.id)));
+      const inMyDm=chat=>typeof chat==='string'&&!chat.startsWith('g:')&&chat.split('_').includes(me);
+      const history=Object.values(db.messageHistory||{}).filter(m=>m&&(inMyDm(m.chat)||typeof m.chat==='string'&&m.chat.startsWith('g:')&&groupIds.has(m.chat.slice(2))));
+      const media=store=>Object.values(store||{}).filter(m=>m&&(inMyDm(m.chat)||m.groupId&&groupIds.has(String(m.groupId))));
+      const exportData={createdAt:new Date().toISOString(),formatVersion:2,account:safeAccount,profile:db.profiles[me]||{},inbox:db.inbox[me]||[],messageHistory:history,groups,blockedPhones:Object.keys(db.blocks[me]||{}),photos:media(db.photos),videos:media(db.videos),audios:media(db.audios)};
+      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="snichat-export-'+new Date().toISOString().slice(0,10)+'.json"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+      res.end(JSON.stringify(exportData));
       return;
     }
     if(u.pathname==='/audio/prepare'){
@@ -467,7 +539,7 @@ const server=http.createServer(async(req,res)=>{
       const media=['photoId','videoId','audioId'].filter(k=>b[k]);if(media.length>1){res.writeHead(400).end();return}
       for(const k of media){const store=k==='photoId'?db.photos:k==='videoId'?db.videos:db.audios,asset=store&&store[String(b[k])];if(!asset||!asset.uploaded||asset.groupId!==id||asset.from!==from||asset.expiresAt&&asset.expiresAt<=Date.now()){res.writeHead(400).end();return}}
       if(!b.id||(!text.trim()&&!media.length)){res.writeHead(400).end();return}
-      if(!limited('group-send|'+from,120,60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком часто отправляете сообщения. Подождите минуту.'}));return}
+      if(!await limited('group-send|'+from,120,60*1000)){res.writeHead(429,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Слишком часто отправляете сообщения. Подождите минуту.'}));return}
       lastMessageTs=Math.max(Date.now(),lastMessageTs+1);
       const m={from,name:String(b.name||'').slice(0,30),id:String(b.id).slice(0,40),text,photoId:b.photoId||null,videoId:b.videoId||null,audioId:b.audioId||null,replyTo:b.replyTo&&typeof b.replyTo==='object'?{id:String(b.replyTo.id||'').slice(0,60),text:String(b.replyTo.text||'').slice(0,180)}:null,groupId:id,groupName:g.name,ts:lastMessageTs};
       const historyKey=JSON.stringify(['g:'+id,from,m.id]);

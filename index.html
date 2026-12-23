@@ -691,6 +691,42 @@ function setStatus(){
 }
 function refresh(p){if(view.t==='chat'&&view.p===p)fillChat();else if(view.t==='home')fillHome()}
 
+function accountSecuritySheet(){
+  const ov=el('div','ov'),sh=el('div','sheet');ov.append(sh);
+  const title=el('h3','','Безопасность аккаунта');
+  const current=el('input');current.type='password';current.autocomplete='current-password';current.placeholder='Текущий пароль';
+  const next=el('input');next.type='password';next.autocomplete='new-password';next.placeholder='Новый пароль (10–128 символов)';
+  const change=el('button','btn','Сменить пароль');
+  const removePassword=el('input');removePassword.type='password';removePassword.autocomplete='current-password';removePassword.placeholder='Пароль для удаления аккаунта';
+  const remove=el('button','btn sec','Удалить аккаунт');
+  const statusLine=el('div','note','Смена пароля завершит все остальные сеансы. Удаление аккаунта необратимо.');
+  const close=el('button','btn sec','Закрыть');
+  sh.append(title,current,next,change,el('h4','','УДАЛЕНИЕ АККАУНТА'),removePassword,remove,statusLine,close);
+  change.onclick=async()=>{
+    if(next.value.length<10||next.value.length>128){statusLine.textContent='Новый пароль должен содержать от 10 до 128 символов';return}
+    change.disabled=true;statusLine.textContent='Меняем пароль…';
+    try{
+      const r=await api('/auth/password/change',{currentPassword:current.value,newPassword:next.value});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(d.error||'Не удалось сменить пароль');
+      ls('tok',d.token);current.value='';next.value='';
+      statusLine.textContent='Пароль изменён. Остальные сеансы завершены.';
+    }catch(e){statusLine.textContent=e.message}
+    finally{change.disabled=false}
+  };
+  remove.onclick=async()=>{
+    if(!removePassword.value){statusLine.textContent='Введите текущий пароль';return}
+    if(!confirm('Удалить аккаунт и связанные с ним данные? Это действие нельзя отменить.'))return;
+    remove.disabled=true;statusLine.textContent='Удаляем аккаунт…';
+    try{
+      const r=await api('/auth/account/delete',{password:removePassword.value});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(d.error||'Не удалось удалить аккаунт');
+      ls('tok',null);ls('auto','0');ls('me',null);ls('nm',null);ls('mm_'+me,null);me='';myName='';ov.remove();login('Аккаунт удалён.');
+    }catch(e){statusLine.textContent=e.message;remove.disabled=false}
+  };
+  close.onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove()};app.append(ov);
+}
 function header(){
   const hd=el('div','hd');return hd;
 }
@@ -702,7 +738,8 @@ function home(){
   const out=el('button','ib','⎋');out.title='Выйти';out.onclick=async()=>{try{await api('/auth/logout',{})}catch(_){}ls('tok',null);ls('auto','0');login()};
   const pal=el('button','ib','🎨');pal.title='Оформление';pal.onclick=themeSheet;
   const bell=el('button','ib','🔔');bell.title='Уведомления';bell.onclick=bellSheet;
-  hd.append(avatar(me,true),t,bell,pal,out);
+  const security=el('button','ib','🛡');security.title='Безопасность аккаунта';security.onclick=accountSecuritySheet;
+  hd.append(avatar(me,true),t,security,bell,pal,out);
   const searchWrap=el('div','search-wrap'),search=el('input','search-input');
   search.type='search';search.placeholder='Поиск по имени, номеру или сообщению';search.value=chatSearch;search.setAttribute('aria-label','Поиск по чатам');
   search.oninput=()=>{chatSearch=search.value;clearTimeout(chatSearchTimer);chatSearchTimer=setTimeout(fillHome,120)};
