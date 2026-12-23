@@ -9,6 +9,8 @@ import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.content.ContentValues;
@@ -59,19 +61,60 @@ public class MainActivity extends Activity {
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private int connectionRetryCount = 0;
     private boolean connectionRetryPending = false;
+    private boolean waitingForVpnStartup = false;
+    private boolean initialPageLoaded = false;
+    private boolean vpnReceiverRegistered = false;
+    private final BroadcastReceiver vpnStateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getAction();
+            if (XrayVpnService.ACTION_CONNECTED.equals(action) || XrayVpnService.ACTION_FAILED.equals(action)) {
+                waitingForVpnStartup = false;
+                connectionHandler.removeCallbacks(vpnStartupTimeout);
+                if (XrayVpnService.ACTION_FAILED.equals(action)) {
+                    String message = intent.getStringExtra("message");
+                    Toast.makeText(MainActivity.this, message == null ? "VPN не подключён" : message, Toast.LENGTH_LONG).show();
+                }
+                loadInitialPage();
+            }
+        }
+    };
+    private final Runnable vpnStartupTimeout = () -> {
+        if (waitingForVpnStartup) {
+            waitingForVpnStartup = false;
+            loadInitialPage();
+        }
+    };
     private static final long[] CONNECTION_RETRY_DELAYS_MS = {2000L, 4000L, 8000L, 12000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L, 15000L};
 
-    private void ensureVpnConnected() {
+    private boolean ensureVpnConnected() {
         if (!XrayVpnService.isProfileConfigured(this)) {
-            Toast.makeText(this, "VPN-профиль пока не добавлен. Snichat откроется без VPN.", Toast.LENGTH_LONG).show();
-            return;
+            return true;
         }
         Intent permissionIntent = VpnService.prepare(this);
+        waitingForVpnStartup = true;
+        connectionHandler.postDelayed(vpnStartupTimeout, 20000L);
         if (permissionIntent != null) {
             startActivityForResult(permissionIntent, VPN_PERMISSION_REQUEST);
         } else {
             startVpnService();
         }
+        return false;
+    }
+
+    private void registerVpnStateReceiver() {
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(XrayVpnService.ACTION_CONNECTED);
+        filter.addAction(XrayVpnService.ACTION_FAILED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(vpnStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(vpnStateReceiver, filter);
+        vpnReceiverRegistered = true;
+    }
+
+    private void loadInitialPage() {
+        if (initialPageLoaded || webView == null || isFinishing()) return;
+        initialPageLoaded = true;
+        webView.loadUrl(APP_URL);
     }
 
     private void startVpnService() {
@@ -261,6 +304,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         ensureNotificationChannel();
+        registerVpnStateReceiver();
 
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF080D20);
@@ -449,12 +493,12 @@ public class MainActivity extends Activity {
             }
         });
 
-        ensureVpnConnected();
+        boolean loadWithoutVpn = ensureVpnConnected();
 
         // Always reload the app URL when Android recreates the Activity.
         // WebView state snapshots can restore a stale login screen and skip the
         // page's localStorage-based automatic session verification.
-        webView.loadUrl(APP_URL);
+        if (loadWithoutVpn) loadInitialPage();
     }
 
     @Override
@@ -479,7 +523,12 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == VPN_PERMISSION_REQUEST) {
             if (resultCode == RESULT_OK) startVpnService();
-            else Toast.makeText(this, "VPN не включён — Snichat продолжит работу без него.", Toast.LENGTH_LONG).show();
+            else {
+                waitingForVpnStartup = false;
+                connectionHandler.removeCallbacks(vpnStartupTimeout);
+                Toast.makeText(this, "VPN не включён — Snichat продолжит работу без него.", Toast.LENGTH_LONG).show();
+                loadInitialPage();
+            }
             return;
         }
         if (requestCode == FILE_CHOOSER_REQUEST && fileCallback != null) {
@@ -505,6 +554,10 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         connectionHandler.removeCallbacksAndMessages(null);
+        if (vpnReceiverRegistered) {
+            try { unregisterReceiver(vpnStateReceiver); } catch (Exception ignored) {}
+            vpnReceiverRegistered = false;
+        }
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
