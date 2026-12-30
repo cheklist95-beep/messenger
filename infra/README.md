@@ -10,12 +10,7 @@ docker compose run --rm --entrypoint /start.py synapse generate
 ```
 
 3. Edit `synapse/homeserver.yaml`: set `database` to PostgreSQL using host `postgres`, database/user `synapse`, and the password from `.env`; keep the generated signing key private. Bind Synapse to `0.0.0.0:8008` inside the container. Add `registration_shared_secret` with the exact value of `MATRIX_REGISTRATION_SHARED_SECRET` from `.env`, and set `enable_registration: false` so public self-registration stays disabled. Keep this secret server-side only.
-4. Create the identity database in PostgreSQL:
-
-```sh
-docker compose exec postgres psql -U synapse -d postgres -c 'CREATE DATABASE snichat_identity OWNER synapse;'
-```
-
+4. On a fresh PostgreSQL volume, `infra/init/01-create-identity-db.sql` creates the `snichat_identity` database automatically. If you reuse an older volume where that database is missing, create it once with `docker compose exec postgres psql -U synapse -d postgres -c 'CREATE DATABASE snichat_identity OWNER synapse;'`.
 5. Start services with `docker compose up -d --build`.
 6. Check `http://127.0.0.1:8090/health` and `http://127.0.0.1:8008/_matrix/client/versions`.
 
