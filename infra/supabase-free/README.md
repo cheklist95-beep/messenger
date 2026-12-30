@@ -1,8 +1,10 @@
-# Snichat v2 — zero-cost serverless backend
+# Snichat v2 — archived Supabase prototype
+
+> Not the selected runtime architecture for the Russia no-VPN build. Supabase Cloud and Cloudflare are not dependencies of the direct-Russian-hosting profile. Keep these migrations as an isolated prototype only; do not enable the Supabase Flutter auth checkpoint.
 
 ## Decision
 
-Use Supabase Free as the first zero-monthly-cost prototype backend instead of running a permanent VM. This is a trial architecture, not a promise of unlimited or permanent free production hosting.
+This was an exploratory serverless prototype. The active Russia-oriented deployment direction is the direct VPS profile in `infra/russia/README.md`. This is a trial architecture, not a promise of unlimited or permanent free production hosting.
 
 ## Why this route
 
@@ -55,13 +57,13 @@ The Auth profile trigger copies the Auth user's phone and nickname metadata into
 
 ## Flutter client integration status
 
-The Flutter app now has a Supabase Auth path behind build-time configuration:
+The earlier Supabase Flutter Auth checkpoint has been removed from the runtime client. The app now uses the phone/password identity API and Matrix client. The SQL migrations remain an un-applied prototype.
 
 - `SUPABASE_URL`
 - `SUPABASE_ANON_KEY`
 
 The GitHub Actions workflow reads these from repository Actions secrets and passes them as Dart defines to Android and Web builds. The anon key is a public client key; never put a Supabase service-role key in the app or GitHub build variables.
 
-When both values are absent, the app continues to use the existing Matrix/identity path. When both are present, phone/password authentication is routed through Supabase Auth. Registration expects Phone confirmations to be disabled; if Supabase returns no session, the app displays a setup error rather than pretending registration succeeded.
+ Registration expects Phone confirmations to be disabled; if Supabase returns no session, the app displays a setup error rather than pretending registration succeeded.
 
-The signed-in Supabase screen is currently an integration checkpoint, not a working chat screen. Message transport, client-side encryption/key exchange, group membership UX, and media UI still need to be implemented before this route can replace the existing Matrix chat client.
+The migrations have not been applied to a live project and are not used by the active Flutter runtime.
