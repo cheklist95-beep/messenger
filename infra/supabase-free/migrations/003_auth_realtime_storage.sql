@@ -24,7 +24,7 @@ $$;
 
 drop trigger if exists snichat_auth_user_created on auth.users;
 create trigger snichat_auth_user_created
-after insert or update of phone, raw_user_meta_data on auth.users
+after insert or update on auth.users
 for each row execute function public.snichat_handle_new_auth_user();
 
 -- Keep message events available to authenticated clients through Supabase Realtime.
