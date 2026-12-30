@@ -34,13 +34,17 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snichat-v2-android-debug-apk
+          path: client/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
       - run: flutter build web
       - uses: actions/upload-artifact@v4
         with:
-          name: snichat-v2-android-web-builds
-          path: |
-            client/build/app/outputs/flutter-apk/app-debug.apk
-            client/build/web
+          name: snichat-v2-web-build
+          path: client/build/web
           if-no-files-found: error
           retention-days: 14
   identity-service-check:
