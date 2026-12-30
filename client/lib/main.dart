@@ -669,7 +669,37 @@ class MatrixRoomList extends StatelessWidget {
       String? matrixUserId;
       if (input.startsWith('@')) {
         matrixUserId = input.trim();
-      } else if (RegExp(r'^\\+[1-9]\\d{7,14}
+      } else if (RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(input.trim())) {
+        final session = await secureStorage.read(key: 'session');
+        if (session == null) throw StateError('Сессия истекла. Войди заново.');
+        final response = await http
+            .post(
+              Uri.parse('$identityBase/v1/users/lookup'),
+              headers: {
+                'content-type': 'application/json',
+                'authorization': 'Bearer $session',
+              },
+              body: jsonEncode({'phone': input.trim()}),
+            )
+            .timeout(const Duration(seconds: 12));
+        final result = jsonDecode(response.body) as Map<String, dynamic>;
+        if (response.statusCode != 200) {
+          throw StateError(result['error']?.toString() ?? 'Пользователь не найден');
+        }
+        matrixUserId = (result['user'] as Map<String, dynamic>)['matrixUserId'] as String?;
+        if (matrixUserId == null || matrixUserId.isEmpty) {
+          throw StateError('У пользователя ещё не настроен зашифрованный чат.');
+        }
+      }
+      final roomId = matrixUserId != null
+          ? await client.startDirectChat(
+              UserId(matrixUserId),
+              enableEncryption: true,
+            )
+          : await client.createGroupChat(
+              groupName: input.trim(),
+              enableEncryption: true,
+            );
       final room = client.getRoomById(roomId);
       if (room != null && context.mounted) {
         Navigator.of(context).push(
