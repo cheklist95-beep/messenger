@@ -63,6 +63,20 @@ as $$
   );
 $$;
 
+
+create or replace function public.snichat_is_admin(target_conversation uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $
+  select exists (
+    select 1 from public.snichat_members m
+    where m.conversation_id = target_conversation
+      and m.user_id = auth.uid()
+      and m.role in ('owner', 'admin')
+  );
+$;
+
 create or replace function public.snichat_add_creator_as_owner()
 returns trigger
 language plpgsql security definer
@@ -126,24 +140,14 @@ using (public.snichat_is_member(conversation_id));
 drop policy if exists "owner or admin can add members" on public.snichat_members;
 create policy "owner or admin can add members"
 on public.snichat_members for insert to authenticated
-with check (
-  exists (
-    select 1 from public.snichat_members actor
-    where actor.conversation_id = snichat_members.conversation_id
-      and actor.user_id = auth.uid() and actor.role in ('owner', 'admin')
-  )
-);
+with check (public.snichat_is_admin(conversation_id));
 
 drop policy if exists "owner or admin can remove members" on public.snichat_members;
 create policy "owner or admin can remove members"
 on public.snichat_members for delete to authenticated
 using (
   user_id = auth.uid()
-  or exists (
-    select 1 from public.snichat_members actor
-    where actor.conversation_id = snichat_members.conversation_id
-      and actor.user_id = auth.uid() and actor.role in ('owner', 'admin')
-  )
+  or public.snichat_is_admin(conversation_id)
 );
 
 drop policy if exists "members can read encrypted messages" on public.snichat_messages;
