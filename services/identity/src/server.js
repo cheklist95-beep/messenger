@@ -63,7 +63,8 @@ async function provisionMatrix(phone, password) {
   const session = await login.json().catch(() => ({}));
   if (!login.ok || !session.access_token) throw new Error('Matrix login failed: ' + (session.errcode || login.status));
   await pool.query('UPDATE snichat_identity SET matrix_user=$2 WHERE phone=$1', [phone, '@' + username + ':' + serverName]);
-  return { userId: session.user_id, accessToken: session.access_token, deviceId: session.device_id, homeserver: base };
+  const clientBase = String(process.env.MATRIX_PUBLIC_BASE_URL || base).replace(/\\/$/, '');
+  return { userId: session.user_id, accessToken: session.access_token, deviceId: session.device_id, homeserver: clientBase };
 }
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
