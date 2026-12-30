@@ -74,3 +74,4 @@ Removed an accidentally duplicated, malformed Flutter source tail from `client/l
 - Hardened membership RLS: admin checks now use a dedicated pinned-search-path helper to avoid recursive membership-table policy evaluation.
 - These SQL changes have been reviewed statically only; they still require execution against a fresh Supabase project and adversarial RLS tests.
 - Added `infra/supabase-free/migrations/003_auth_realtime_storage.sql`: Auth-to-profile trigger, Realtime publication for messages, private 50 MB media bucket and membership-scoped object policies. Migration order and no-SMS phone/password Auth configuration are documented. None of the migrations have been applied to a live project yet.
+- Moved privileged RLS helpers and internal chat RPC implementations into a non-exposed `private` schema; only authenticated invoker wrappers remain in the public API schema. This is static hardening, not a substitute for running Supabase RLS tests.
