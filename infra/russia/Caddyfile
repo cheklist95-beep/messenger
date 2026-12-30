@@ -1,0 +1,9 @@
+{$API_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy identity:8090
+}
+
+{$MATRIX_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy synapse:8008
+}
