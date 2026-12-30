@@ -141,9 +141,9 @@ as $
 $;
 
 revoke all on function private.snichat_create_conversation_internal(uuid[], text, text) from public, anon;
-grant execute on function private.snichat_create_conversation_internal(uuid[], text, text) to authenticated;
+revoke all on function private.snichat_create_conversation_internal(uuid[], text, text) from authenticated;
 revoke all on function private.snichat_find_user_by_phone_internal(text) from public, anon;
-grant execute on function private.snichat_find_user_by_phone_internal(text) to authenticated;
+revoke all on function private.snichat_find_user_by_phone_internal(text) from authenticated;
 revoke all on function public.snichat_create_conversation(uuid[], text, text) from public, anon;
 grant execute on function public.snichat_create_conversation(uuid[], text, text) to authenticated;
 revoke all on function public.snichat_find_user_by_phone(text) from public, anon;
