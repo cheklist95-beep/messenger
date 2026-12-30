@@ -80,6 +80,13 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> login() => run(() async {
     final result = await post('/v1/login', {'phone': phone.text.trim(), 'password': password.text});
     await secureStorage.write(key: 'session', value: result['token'] as String);
+    final matrix = result['matrix'];
+    if (matrix is Map) {
+      await secureStorage.write(key: 'matrix_access_token', value: matrix['accessToken']?.toString());
+      await secureStorage.write(key: 'matrix_homeserver', value: matrix['homeserver']?.toString());
+      await secureStorage.write(key: 'matrix_user_id', value: matrix['userId']?.toString());
+      await secureStorage.write(key: 'matrix_device_id', value: matrix['deviceId']?.toString());
+    }
     widget.onAuthenticated(Map<String, dynamic>.from(result['user'] as Map));
   });
   @override void dispose() { phone.dispose(); code.dispose(); password.dispose(); nickname.dispose(); super.dispose(); }
