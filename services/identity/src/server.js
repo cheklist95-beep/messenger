@@ -19,6 +19,7 @@ function limited(key, max, windowMs) { const now = Date.now(); const old = (atte
 async function init() {
   await pool.query(`CREATE TABLE IF NOT EXISTS snichat_identity (phone text PRIMARY KEY, password_hash text NOT NULL, nickname text NOT NULL, matrix_user text UNIQUE, created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query('ALTER TABLE snichat_identity ADD COLUMN IF NOT EXISTS matrix_user text');
+  await pool.query('ALTER TABLE snichat_identity ADD COLUMN IF NOT EXISTS sms_notifications_enabled boolean NOT NULL DEFAULT false');
   await pool.query(`CREATE TABLE IF NOT EXISTS snichat_sessions (token_hash text PRIMARY KEY, phone text NOT NULL REFERENCES snichat_identity(phone) ON DELETE CASCADE, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
 }
 async function provisionMatrix(phone, password) {
@@ -55,6 +56,30 @@ async function provisionMatrix(phone, password) {
   const clientBase = clientBaseRaw.endsWith('/') ? clientBaseRaw.slice(0, -1) : clientBaseRaw;
   return { userId: session.user_id, accessToken: session.access_token, deviceId: session.device_id, homeserver: clientBase };
 }
+async function sendNewMessageSms(phone) {
+  const apiId = String(process.env.SMS_RU_API_ID || '');
+  if (!apiId) return { sent: false, reason: 'provider_not_configured' };
+  const form = new URLSearchParams({
+    api_id: apiId,
+    to: phone.replace(/^\\+/, ''),
+    msg: 'У тебя новое сообщение в Snichat. Открой приложение.',
+    json: '1',
+    ...(process.env.SMS_RU_TEST === 'false' ? {} : { test: '1' })
+  });
+  const response = await fetch('https://sms.ru/sms/send', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: form,
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) return { sent: false, reason: 'provider_http_error' };
+  const result = await response.json().catch(() => null);
+  const numberResult = result?.sms?.[phone.replace(/^\\+/, '')];
+  if (result?.status_code !== 100 || numberResult?.status_code !== 100) {
+    return { sent: false, reason: 'provider_rejected', providerCode: numberResult?.status_code ?? result?.status_code ?? null };
+  }
+  return { sent: true, testMode: process.env.SMS_RU_TEST !== 'false', smsId: numberResult.sms_id ?? null };
+}
 async function route(req, res) {
   const origin = String(req.headers.origin || '');
   if (origin && allowedOrigins.has(origin)) {
@@ -75,9 +100,28 @@ async function route(req, res) {
     return res.end();
   }
   const url = new URL(req.url, 'http://localhost');
-  if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'snichat-identity', mode: production ? 'production' : 'development', matrixProvisioningConfigured: Boolean(process.env.MATRIX_BASE_URL && process.env.MATRIX_REGISTRATION_SHARED_SECRET && process.env.MATRIX_SERVER_NAME), smsConfigured: Boolean(process.env.SMS_PROVIDER_URL && process.env.SMS_PROVIDER_TOKEN) });
+  if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'snichat-identity', mode: production ? 'production' : 'development', matrixProvisioningConfigured: Boolean(process.env.MATRIX_BASE_URL && process.env.MATRIX_REGISTRATION_SHARED_SECRET && process.env.MATRIX_SERVER_NAME), smsConfigured: Boolean(process.env.SMS_RU_API_ID), smsTestMode: process.env.SMS_RU_TEST !== 'false' });
   if (req.method !== 'POST') return sendJson(res, 404, { error: 'not_found' });
   const data = await body(req);
+  if (url.pathname === '/internal/notifications/new-message') {
+    const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+    const expected = String(process.env.INTERNAL_NOTIFICATION_TOKEN || '');
+    if (!expected || supplied.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+      return sendJson(res, 401, { error: 'unauthorized' });
+    }
+    const recipientPhone = normalizePhone(data.phone);
+    if (!validPhone(recipientPhone)) return sendJson(res, 400, { error: 'invalid_phone' });
+    const recipient = await pool.query('SELECT sms_notifications_enabled FROM snichat_identity WHERE phone=$1', [recipientPhone]);
+    if (!recipient.rowCount || !recipient.rows[0].sms_notifications_enabled) {
+      return sendJson(res, 200, { ok: true, skipped: 'notifications_disabled_or_user_missing' });
+    }
+    if (!limited('sms-notification:' + recipientPhone, 3, 60 * 60 * 1000)) {
+      return sendJson(res, 429, { error: 'sms_rate_limited' });
+    }
+    const result = await sendNewMessageSms(recipientPhone);
+    return sendJson(res, result.sent ? 200 : 503, { ok: result.sent, ...result });
+  }
+  
   const phone = normalizePhone(data.phone);
   if (['/v1/register', '/v1/login'].includes(url.pathname) && !validPhone(phone)) return sendJson(res, 400, { error: 'invalid_phone', hint: 'Use international format, for example +79991234567.' });
   const ip = req.socket.remoteAddress || 'unknown';
@@ -94,6 +138,18 @@ async function route(req, res) {
     catch (error) { console.error('Matrix provisioning/login pending:', error.message); }
     return sendJson(res, 200, { ok: true, token, matrixProvisioning: matrix ? 'ready' : 'pending_configuration_or_retry', matrix, user: { phone, nickname: account.rows[0].nickname } });
   }
+  if (url.pathname === '/v1/settings/sms-notifications') {
+    const auth = String(req.headers.authorization || '');
+    const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!token) return sendJson(res, 401, { error: 'unauthorized' });
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const session = await pool.query('SELECT phone FROM snichat_sessions WHERE token_hash=$1 AND expires_at>now()', [tokenHash]);
+    if (!session.rowCount) return sendJson(res, 401, { error: 'session_expired' });
+    if (typeof data.enabled !== 'boolean') return sendJson(res, 400, { error: 'enabled_must_be_boolean' });
+    await pool.query('UPDATE snichat_identity SET sms_notifications_enabled=$2 WHERE phone=$1', [session.rows[0].phone, data.enabled]);
+    return sendJson(res, 200, { ok: true, enabled: data.enabled });
+  }
+  
   if (url.pathname === '/v1/users/lookup') {
     const auth = String(req.headers.authorization || '');
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
