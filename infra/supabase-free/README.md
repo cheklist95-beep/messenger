@@ -32,3 +32,13 @@ Use Supabase Free as the first zero-monthly-cost prototype backend instead of ru
 ## Current state
 
 This document records the zero-cost deployment direction only. It does not claim that a Supabase schema, Edge Functions, chat transport, E2EE, SMS notifications, or public deployment are complete. Existing production Render service and release branch remain untouched.
+
+
+## Migrations
+
+Apply SQL files in lexical order:
+
+1. `migrations/001_chat_schema.sql` — profiles, conversations, memberships, encrypted-message storage and RLS.
+2. `migrations/002_conversation_rpcs.sql` — atomic direct/group creation and authenticated phone lookup.
+
+The RPCs require Supabase Auth JWTs. They do not connect to the existing custom Node identity service yet. Do not expose the database until the auth bridge, migration tests and abuse controls are complete.
