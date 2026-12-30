@@ -51,3 +51,11 @@ Removed an accidentally duplicated, malformed Flutter source tail from `client/l
 
 - Flutter now validates all Matrix session fields before persisting the identity bearer session. If Matrix provisioning is unavailable, the UI stays on the sign-in screen with a retryable message instead of opening a chat shell with no Matrix credentials.
 - CI is configured to run on pull-request updates only, avoiding duplicate Android builds from simultaneous push and pull-request events.
+
+## Authentication change — 2026-12-30
+
+- Registration and sign-in now use only an international phone number and password; SMS OTP endpoints and mandatory OTP configuration have been removed.
+- Registration also asks for a nickname. Passwords remain Argon2id-hashed, and login is rate-limited.
+- SMS is reserved for optional new-message notifications. Message-triggered SMS delivery is not implemented yet and requires a notification worker plus an SMS provider; it must never be used for login verification.
+- Security trade-off: because the phone number is not verified, Snichat cannot prove that a new account owns the entered number. Another person could register that number first. Phone ownership verification would require a separate recovery/verification process, but it is intentionally not part of sign-up.
+- Identity login can succeed while Matrix chat provisioning is pending; the app reports the chat connection issue separately instead of requiring an SMS code.
