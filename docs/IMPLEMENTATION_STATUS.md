@@ -4,7 +4,7 @@ Last updated: 2026-12-30
 
 ## Implemented in this branch
 - Cosmic Flutter shell with phone registration and login.
-- Identity service with OTP verification, Argon2id password hashing, bearer sessions, logout/revocation, and rate limits.
+- Identity service with phone/password registration (no OTP), Argon2id password hashing, bearer sessions, logout/revocation, and rate limits.
 - Server-side Synapse account provisioning using the shared-secret registration endpoint. The secret stays on the server.
 - Matrix Dart SDK integration in Flutter with local SQLite session cache and secure storage for the Matrix session.
 - Native Vodozemac integration for Android/iOS native builds; first-use recovery key is generated, stored in secure storage, and shown once for backup.
@@ -59,3 +59,12 @@ Removed an accidentally duplicated, malformed Flutter source tail from `client/l
 - SMS is reserved for optional new-message notifications. Message-triggered SMS delivery is not implemented yet and requires a notification worker plus an SMS provider; it must never be used for login verification.
 - Security trade-off: because the phone number is not verified, Snichat cannot prove that a new account owns the entered number. Another person could register that number first. Phone ownership verification would require a separate recovery/verification process, but it is intentionally not part of sign-up.
 - Identity login can succeed while Matrix chat provisioning is pending; the app reports the chat connection issue separately instead of requiring an SMS code.
+
+
+## Zero-cost backend exploration — 2026-12-30
+
+- Added `infra/supabase-free/README.md` documenting a Supabase Free + Cloudflare Workers/R2 evaluation path and its limitations.
+- Added `infra/supabase-free/migrations/001_chat_schema.sql`: initial conversation, membership, profile and ciphertext-message schema with RLS policies and membership checks.
+- New schema is not yet applied to a Supabase project and has not been integration-tested. It currently uses Supabase Auth user IDs as principals; the existing custom phone/password identity service is not yet integrated with Supabase JWTs.
+- The current Flutter app still uses Matrix SDK and cannot use this schema directly. A transport/crypto migration and integration tests are required before it can send or receive messages.
+- Supabase Free is a prototype option, not guaranteed forever-free hosting. Russian carrier reachability remains unverified. No external service was provisioned and no production system was changed.
