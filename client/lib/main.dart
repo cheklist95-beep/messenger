@@ -37,7 +37,7 @@ class _AuthGateState extends State<AuthGate> {
   }
   @override Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_user != null) return HomeScreen(user: _user!, onLogout: () async { await secureStorage.delete(key: 'session'); if (mounted) setState(() => _user = null); });
+    if (_user != null) return HomeScreen(user: _user!, onLogout: () async { final token = await secureStorage.read(key: 'session'); if (token != null) { try { await http.post(Uri.parse('\$identityBase/v1/logout'), headers: {'authorization': 'Bearer \$token'}).timeout(const Duration(seconds: 5)); } catch (_) {} } await secureStorage.delete(key: 'session'); if (mounted) setState(() => _user = null); });
     return AuthScreen(onAuthenticated: (user) { if (mounted) setState(() => _user = user); });
   }
 }
