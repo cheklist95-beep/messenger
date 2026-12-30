@@ -324,11 +324,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         TextButton(
                           onPressed: busy
                               ? null
-                              : () => setState(() {
-                                    register = true;
-                                    codeSent = false;
-                                    verified = false;
-                                  }),
+                              : () => setState(() => register = true),
                           child: const Text('Создать аккаунт'),
                         ),
                       ] else ...[
@@ -363,37 +359,6 @@ class _AuthScreenState extends State<AuthScreen> {
                           onPressed: busy
                               ? null
                               : () => setState(() => register = false),
-                          child: const Text('Уже есть аккаунт? Войти'),
-                        ),
-                      ],
-                        if (verified) ...[
-                          TextField(
-                            controller: nickname,
-                            decoration: field('Никнейм', Icons.person_outline),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: password,
-                            obscureText: true,
-                            decoration: field(
-                              'Пароль (от 10 символов)',
-                              Icons.lock_outline,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          FilledButton(
-                            onPressed: busy ? null : createAccount,
-                            child: const Text('Зарегистрироваться'),
-                          ),
-                        ],
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => setState(() {
-                                    register = false;
-                                    codeSent = false;
-                                    verified = false;
-                                  }),
                           child: const Text('Уже есть аккаунт? Войти'),
                         ),
                       ],
