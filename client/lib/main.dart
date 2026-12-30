@@ -173,23 +173,22 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _saveMatrixSession(Map<String, dynamic> result) async {
     final matrix = result['matrix'];
-    if (matrix is! Map) return;
-    await secureStorage.write(
-      key: 'matrix_access_token',
-      value: matrix['accessToken']?.toString(),
-    );
-    await secureStorage.write(
-      key: 'matrix_homeserver',
-      value: matrix['homeserver']?.toString(),
-    );
-    await secureStorage.write(
-      key: 'matrix_user_id',
-      value: matrix['userId']?.toString(),
-    );
-    await secureStorage.write(
-      key: 'matrix_device_id',
-      value: matrix['deviceId']?.toString(),
-    );
+    if (matrix is! Map) {
+      throw StateError(
+        'Сервер чатов пока недоступен. Аккаунт создан, попробуй войти ещё раз позже.',
+      );
+    }
+    final accessToken = matrix['accessToken']?.toString() ?? '';
+    final homeserver = matrix['homeserver']?.toString() ?? '';
+    final userId = matrix['userId']?.toString() ?? '';
+    final deviceId = matrix['deviceId']?.toString() ?? '';
+    if ([accessToken, homeserver, userId, deviceId].any((value) => value.isEmpty)) {
+      throw StateError('Сервер чатов вернул неполную сессию. Повтори вход позже.');
+    }
+    await secureStorage.write(key: 'matrix_access_token', value: accessToken);
+    await secureStorage.write(key: 'matrix_homeserver', value: homeserver);
+    await secureStorage.write(key: 'matrix_user_id', value: userId);
+    await secureStorage.write(key: 'matrix_device_id', value: deviceId);
   }
 
   Future<void> requestCode() => run(() async {
@@ -219,11 +218,11 @@ class _AuthScreenState extends State<AuthScreen> {
           'phone': phone.text.trim(),
           'password': password.text,
         });
+        await _saveMatrixSession(result);
         await secureStorage.write(
           key: 'session',
           value: result['token'] as String,
         );
-        await _saveMatrixSession(result);
         widget.onAuthenticated(
           Map<String, dynamic>.from(result['user'] as Map),
         );
@@ -234,11 +233,11 @@ class _AuthScreenState extends State<AuthScreen> {
           'phone': phone.text.trim(),
           'password': password.text,
         });
+        await _saveMatrixSession(result);
         await secureStorage.write(
           key: 'session',
           value: result['token'] as String,
         );
-        await _saveMatrixSession(result);
         widget.onAuthenticated(
           Map<String, dynamic>.from(result['user'] as Map),
         );
