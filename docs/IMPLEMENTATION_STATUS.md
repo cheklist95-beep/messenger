@@ -46,3 +46,8 @@ The Matrix Dart SDK and Flutter Vodozemac are AGPL-3.0-or-later. Distribution mu
 ## Build repair — 2026-12-30
 
 Removed an accidentally duplicated, malformed Flutter source tail from `client/lib/main.dart`. The previous CI failure was caused by that corruption; a fresh Flutter analysis, test, and Android build is required before distributing an APK.
+
+## Authentication hardening — 2026-12-30
+
+- Flutter now validates all Matrix session fields before persisting the identity bearer session. If Matrix provisioning is unavailable, the UI stays on the sign-in screen with a retryable message instead of opening a chat shell with no Matrix credentials.
+- CI is configured to run on pull-request updates only, avoiding duplicate Android builds from simultaneous push and pull-request events.
