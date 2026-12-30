@@ -1,7 +1,7 @@
 name: Snichat v2 Flutter checks
 
 concurrency:
-  group: snichat-v2-validation
+  group: snichat-v2-validation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 on:
   push:
