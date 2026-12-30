@@ -65,7 +65,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> requestCode() => run(() async { await post('/v1/otp/request', {'phone': phone.text.trim()}); setState(() => codeSent = true); });
   Future<void> verifyCode() => run(() async { final result = await post('/v1/otp/verify', {'phone': phone.text.trim(), 'code': code.text.trim()}); setState(() { verificationToken = result['verificationToken'] as String; verified = true; }); });
   Future<void> createAccount() => run(() async {
-    await post('/v1/register', {'verificationToken': verificationToken, 'password': password.text, 'nickname': nickname.text.trim()});
+    await post('/v1/register', {'phone': phone.text.trim(), 'verificationToken': verificationToken, 'password': password.text, 'nickname': nickname.text.trim()});
     final result = await post('/v1/login', {'phone': phone.text.trim(), 'password': password.text});
     await secureStorage.write(key: 'session', value: result['token'] as String);
     widget.onAuthenticated(Map<String, dynamic>.from(result['user'] as Map));
