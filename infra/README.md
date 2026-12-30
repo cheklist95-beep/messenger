@@ -22,6 +22,10 @@ docker compose run --rm --entrypoint /start.py synapse generate
 - Phone ownership is not verified, so a person can register a number they do not own. Do not treat the phone number as proof of identity.
 - SMS notifications for new messages are not implemented yet; they require a provider integration, consent/preferences, and delivery testing.
 
+## Direct deployment for Russian mobile networks
+
+A separate production-oriented profile is available in [`infra/russia`](./russia/README.md). It uses direct HTTPS on a Russian VPS with Caddy, PostgreSQL, Synapse and the identity API; Cloudflare and Supabase are not required in the runtime path. It is a template only and has not been deployed or tested on Russian carriers.
+
 ## Deployment boundary
 
 The identity API can run without Matrix, but message delivery, room creation, and E2EE require a reachable public Matrix homeserver. Synapse must have persistent storage for its configuration/media and a persistent PostgreSQL database. A temporary or ephemeral filesystem is not acceptable for production data.
