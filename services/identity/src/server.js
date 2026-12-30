@@ -38,7 +38,7 @@ async function route(req, res) {
   if (req.method !== 'POST') return sendJson(res, 404, { error: 'not_found' });
   const data = await body(req);
   const phone = normalizePhone(data.phone);
-  if (!validPhone(phone)) return sendJson(res, 400, { error: 'invalid_phone', hint: 'Use international format, for example +79991234567.' });
+  if (['/v1/otp/request', '/v1/otp/verify', '/v1/register', '/v1/login'].includes(url.pathname) && !validPhone(phone)) return sendJson(res, 400, { error: 'invalid_phone', hint: 'Use international format, for example +79991234567.' });
   const ip = req.socket.remoteAddress || 'unknown';
   if (url.pathname === '/v1/otp/request') {
     if (!limited('otp:' + phone, 3, 60 * 60 * 1000) || !limited('ip:' + ip, 10, 60 * 60 * 1000)) return sendJson(res, 429, { error: 'rate_limited' });
