@@ -96,6 +96,7 @@ class _AuthGateState extends State<AuthGate> {
       'matrix_device_id',
       'matrix_recovery_key',
       'matrix_recovery_key_pending_notice',
+      'sms_notifications_enabled',
     ]) {
       await secureStorage.delete(key: key);
     }
@@ -383,6 +384,12 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
                       const SizedBox(height: 18),
+                      if (identityBase.isEmpty)
+                        const Text(
+                          'Сервер ещё не подключён к этой сборке.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Color(0xFFFFB86B)),
+                        ),
                       const Text(
                         'Подключение: $identityBase',
                         textAlign: TextAlign.center,
