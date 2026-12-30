@@ -6,7 +6,7 @@ create unique index if not exists snichat_direct_key_unique
   on public.snichat_conversations(direct_key)
   where kind = 'direct' and direct_key is not null;
 
-create or replace function public.snichat_create_conversation(
+create or replace function private.snichat_create_conversation_internal(
   member_ids uuid[],
   conversation_kind text,
   conversation_title text default null
@@ -95,7 +95,7 @@ exception
 end;
 $$;
 
-create or replace function public.snichat_find_user_by_phone(target_phone text)
+create or replace function private.snichat_find_user_by_phone_internal(target_phone text)
 returns table(user_id uuid, nickname text)
 language plpgsql
 stable
@@ -117,6 +117,33 @@ begin
 end;
 $$;
 
+
+create or replace function public.snichat_create_conversation(
+  member_ids uuid[],
+  conversation_kind text,
+  conversation_title text default null
+)
+returns uuid
+language sql
+security invoker
+set search_path = ''
+as $
+  select private.snichat_create_conversation_internal(member_ids, conversation_kind, conversation_title);
+$;
+
+create or replace function public.snichat_find_user_by_phone(target_phone text)
+returns table(user_id uuid, nickname text)
+language sql
+security invoker
+set search_path = ''
+as $
+  select * from private.snichat_find_user_by_phone_internal(target_phone);
+$;
+
+revoke all on function private.snichat_create_conversation_internal(uuid[], text, text) from public, anon;
+grant execute on function private.snichat_create_conversation_internal(uuid[], text, text) to authenticated;
+revoke all on function private.snichat_find_user_by_phone_internal(text) from public, anon;
+grant execute on function private.snichat_find_user_by_phone_internal(text) to authenticated;
 revoke all on function public.snichat_create_conversation(uuid[], text, text) from public, anon;
 grant execute on function public.snichat_create_conversation(uuid[], text, text) to authenticated;
 revoke all on function public.snichat_find_user_by_phone(text) from public, anon;
