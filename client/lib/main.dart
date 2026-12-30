@@ -1030,10 +1030,23 @@ class _ProfilePageState extends State<_ProfilePage> {
   }
 
   Future<void> _loadPreference() async {
-    final value = await secureStorage.read(key: 'sms_notifications_enabled');
+    var enabled = (await secureStorage.read(key: 'sms_notifications_enabled')) == 'true';
+    try {
+      final token = await secureStorage.read(key: 'session');
+      if (token != null && identityBase.isNotEmpty) {
+        final response = await http.get(
+          Uri.parse('$identityBase/v1/settings'),
+          headers: {'authorization': 'Bearer $token'},
+        ).timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          enabled = (jsonDecode(response.body) as Map<String, dynamic>)['smsNotificationsEnabled'] == true;
+          await secureStorage.write(key: 'sms_notifications_enabled', value: enabled.toString());
+        }
+      }
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
-      _smsEnabled = value == 'true';
+      _smsEnabled = enabled;
       _loading = false;
     });
   }
