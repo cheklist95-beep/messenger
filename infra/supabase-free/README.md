@@ -42,6 +42,8 @@ Apply SQL files in lexical order:
 2. `migrations/002_conversation_rpcs.sql` — atomic direct/group creation and authenticated phone lookup.
 3. `migrations/003_auth_realtime_storage.sql` — Auth profile provisioning, Realtime publication and private media bucket policies.
 
+Privileged RLS helpers and internal RPC implementations live in the non-exposed `private` schema. Only authenticated, input-validating invoker wrappers are exposed through `public` RPC.
+
 The RPCs require Supabase Auth JWTs. They do not connect to the existing custom Node identity service yet. Do not expose the database until the auth bridge, migration tests and abuse controls are complete.
 
 ## Phone + password without registration SMS
