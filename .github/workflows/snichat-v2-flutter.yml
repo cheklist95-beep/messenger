@@ -1,0 +1,66 @@
+name: Snichat v2 Flutter checks
+
+concurrency:
+  group: snichat-v2-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+on:
+  pull_request:
+    paths:
+      - 'client/**'
+      - 'services/identity/**'
+      - 'infra/**'
+      - 'docs/**'
+      - '.github/workflows/snichat-v2-flutter.yml'
+jobs:
+  build-android-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter create --project-name snichat --org com.snichat --platforms=android,web .
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Build Android APK
+        env:
+          SNICHAT_IDENTITY_URL: ${{ vars.SNICHAT_IDENTITY_URL }}
+        run: flutter build apk --debug --dart-define=SNICHAT_IDENTITY_URL="$SNICHAT_IDENTITY_URL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snichat-v2-android-debug-apk
+          path: client/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build web
+        env:
+          SNICHAT_IDENTITY_URL: ${{ vars.SNICHAT_IDENTITY_URL }}
+        run: flutter build web --dart-define=SNICHAT_IDENTITY_URL="$SNICHAT_IDENTITY_URL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snichat-v2-web-build
+          path: client/build/web
+          if-no-files-found: error
+          retention-days: 14
+  identity-service-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/identity
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run check
+      - run: cp ../../infra/.env.example ../../infra/.env && cd ../../infra && docker compose config -q
+      - run: cp ../../infra/russia/.env.example ../../infra/russia/.env && cd ../../infra/russia && docker compose config -q
