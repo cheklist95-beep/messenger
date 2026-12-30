@@ -7,6 +7,8 @@ const { Pool } = pg;
 const port = Number(process.env.PORT || 8090);
 const production = process.env.NODE_ENV === 'production';
 const devOtp = process.env.OTP_DEV_MODE === 'true';
+const allowedOrigins = new Set(String(process.env.CORS_ORIGINS || (production ? '' : 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173')).split(',').map(value => value.trim()).filter(Boolean));
+if (production && allowedOrigins.size === 0) throw new Error('CORS_ORIGINS must list the trusted web app origins in production');
 if (production && devOtp) throw new Error('OTP_DEV_MODE must be disabled in production');
 if (production && (!process.env.OTP_PEPPER || process.env.OTP_PEPPER.length < 32)) throw new Error('OTP_PEPPER must be a random secret of at least 32 characters in production');
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
@@ -68,6 +70,24 @@ async function provisionMatrix(phone, password) {
   return { userId: session.user_id, accessToken: session.access_token, deviceId: session.device_id, homeserver: clientBase };
 }
 async function route(req, res) {
+  const origin = String(req.headers.origin || '');
+  if (origin && allowedOrigins.has(origin)) {
+    res.setHeader('access-control-allow-origin', origin);
+    res.setHeader('access-control-allow-credentials', 'true');
+    res.setHeader('vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') {
+    if (!origin || !allowedOrigins.has(origin)) return sendJson(res, 403, { error: 'origin_not_allowed' });
+    res.writeHead(204, {
+      'access-control-allow-origin': origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'Authorization, Content-Type',
+      'access-control-max-age': '600',
+      'vary': 'Origin'
+    });
+    return res.end();
+  }
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'snichat-identity', mode: production ? 'production' : 'development', matrixProvisioningConfigured: Boolean(process.env.MATRIX_BASE_URL && process.env.MATRIX_REGISTRATION_SHARED_SECRET && process.env.MATRIX_SERVER_NAME), smsConfigured: Boolean(process.env.SMS_PROVIDER_URL && process.env.SMS_PROVIDER_TOKEN) });
   if (req.method !== 'POST') return sendJson(res, 404, { error: 'not_found' });
