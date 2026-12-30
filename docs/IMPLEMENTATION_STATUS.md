@@ -3,30 +3,35 @@
 Last updated: 2026-12-30
 
 ## Implemented in this branch
-- Flutter application shell with a cosmic theme and Chats, Contacts, Profile navigation.
-- GitHub Actions workflow intended to generate Android/Web scaffolding, run Flutter tests, build a debug APK and Web app, and syntax-check the identity service.
-- Local Docker Compose foundation for PostgreSQL, Matrix Synapse, and the Snichat identity service.
-- Identity service endpoints: health, OTP request, OTP verify, account registration, password login, bearer session lookup, and logout/revocation. Passwords use Argon2id.
-- Development OTP is available only when explicitly enabled outside production.
-- Phone verification proofs are one-use and expire after ten minutes; OTPs expire and have attempt limits.
+- Cosmic Flutter shell with phone registration and login.
+- Identity service with OTP verification, Argon2id password hashing, bearer sessions, logout/revocation, and rate limits.
+- Server-side Synapse account provisioning using the shared-secret registration endpoint. The secret stays on the server.
+- Matrix Dart SDK integration in Flutter with local SQLite session cache and secure storage for the Matrix session.
+- Native Vodozemac integration for Android/iOS native builds; first-use recovery key is generated, stored in secure storage, and shown once for backup.
+- Chat list, direct and group room creation, room timeline, and text message sending.
+- New rooms are explicitly requested with Matrix end-to-end encryption enabled. Chat creation is blocked on builds where E2EE is unavailable.
+- Matrix client URL is configured separately from the private Docker-to-Docker Synapse URL.
 
-## Not implemented yet
-- Matrix SDK integration in Flutter and E2EE device/key management.
-- Server-side Matrix user provisioning and Matrix login are implemented behind the Synapse shared-secret configuration.
-- Identity login returns a Matrix access token when Synapse provisioning is configured; the Flutter app stores it in secure storage.
-- Production SMS provider adapter configuration and delivery tests.
-- Encrypted media upload, push notifications, online presence, group/chat UX, and real-time message sync.
-- iOS project/build and desktop project/build.
-- Russian carrier reachability testing.
+## Not implemented / not yet verified
+- WebAssembly Vodozemac setup: web currently has no E2EE runtime, so creating chats is blocked there.
+- Actual end-to-end test between two registered devices, including recovery/key verification.
+- Production SMS provider configuration and delivery tests.
+- Encrypted media upload, voice notes, file sharing, push notifications, online presence, contacts sync, message edit/reply/reactions.
+- iOS and desktop build pipelines and native database support beyond the current Android-focused CI.
+- Public hosting, TLS deployment, Russian mobile-carrier reachability tests, backup/restore and security review.
 
 ## Verification state
-- Source and workflow files are committed to the `snichat-v2-foundation` branch.
-- A Flutter syntax issue was fixed after the first failed workflow. The newest workflow run is still in progress; no APK artifact is verified yet.
-- No public deployment has been made. The existing release candidate and production service have not been changed.
+- Work remains isolated on `snichat-v2-foundation`; draft PR #57 is not merged.
+- Node identity service syntax check has passed in GitHub Actions.
+- Flutter tests and Android/Web builds are being re-run after the Matrix SDK integration; no current APK artifact is confirmed.
+- Existing release candidate and production Render service have not been changed.
 
 ## Next implementation order
-1. Integrate a maintained Matrix Flutter SDK, restore the stored Matrix session, and verify device/key backup behavior.
-2. Implement direct/group rooms, message actions, encrypted media, and push.
-3. Configure and test a real SMS provider; validate Synapse shared-secret provisioning end to end.
-4. Add iOS and desktop build pipelines.
-5. Perform independent security review, backup/restore test, and carrier testing before production rollout.
+1. Resolve any SDK/compiler issues reported by CI and produce a verified Android debug APK.
+2. Run two-device encrypted-message and recovery-key tests against a configured Synapse server.
+3. Add web Vodozemac WASM and secure IndexedDB persistence.
+4. Configure a real SMS provider, public HTTPS Matrix endpoint, backups and push gateway.
+5. Add media, contacts and message actions; then iOS/desktop build pipelines and carrier testing.
+
+## Licensing note
+The Matrix Dart SDK and Flutter Vodozemac are AGPL-3.0-or-later. Distribution must comply with the applicable source-disclosure and license terms. The SDK publisher documents an additional App Store exception for Apple App Store distribution.
