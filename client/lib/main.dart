@@ -666,9 +666,413 @@ class MatrixRoomList extends StatelessWidget {
       if (!client.encryptionEnabled) {
         throw StateError('На этой платформе пока не подключён модуль E2EE. Чаты не будут созданы без шифрования.');
       }
-      final roomId = input.startsWith('@')
+      String? matrixUserId;
+      if (input.startsWith('@')) {
+        matrixUserId = input.trim();
+      } else if (RegExp(r'^\\+[1-9]\\d{7,14}
+      final room = client.getRoomById(roomId);
+      if (room != null && context.mounted) {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => MatrixRoomPage(room: room)),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось создать чат: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.transparent,
+        floatingActionButton: FloatingActionButton(
+          onPressed: () => _newChat(context),
+          tooltip: 'Новый чат',
+          backgroundColor: const Color(0xFF7867F0),
+          child: const Icon(Icons.add),
+        ),
+        body: StreamBuilder(
+          stream: client.onSync.stream,
+          builder: (context, _) {
+            final rooms = client.rooms.where((room) => !room.isSpace).toList();
+            if (rooms.isEmpty) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.forum_outlined,
+                        size: 58,
+                        color: Color(0xFF9B8BFF),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Пока нет чатов',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Нажми +, чтобы начать личный или групповой чат.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Color(0xFF9BA7C9)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
+              itemCount: rooms.length,
+              separatorBuilder: (_, __) =>
+                  const Divider(height: 1, indent: 72),
+              itemBuilder: (context, index) {
+                final room = rooms[index];
+                final title = room.getLocalizedDisplayname();
+                return ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: const Color(0xFF29244E),
+                    child: Text(
+                      title.trim().isEmpty ? '?' : title.characters.first,
+                    ),
+                  ),
+                  title: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    room.lastEvent?.body ?? 'Нет сообщений',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: room.notificationCount > 0
+                      ? Badge(label: Text('${room.notificationCount}'))
+                      : null,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => MatrixRoomPage(room: room),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
+}
+
+class _NewChatDialog extends StatefulWidget {
+  const _NewChatDialog();
+
+  @override
+  State<_NewChatDialog> createState() => _NewChatDialogState();
+}
+
+class _NewChatDialogState extends State<_NewChatDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Новый чат'),
+        content: TextField(
+          controller: _controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '+79991234567 или название группы',
+            helperText:
+                'Номер телефона Snichat — для личного чата. Любой другой текст — название группы.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _controller.text.trim()),
+            child: const Text('Создать'),
+          ),
+        ],
+      );
+}
+
+class MatrixRoomPage extends StatefulWidget {
+  const MatrixRoomPage({super.key, required this.room});
+
+  final Room room;
+
+  @override
+  State<MatrixRoomPage> createState() => _MatrixRoomPageState();
+}
+
+class _MatrixRoomPageState extends State<MatrixRoomPage> {
+  final _input = TextEditingController();
+  Timeline? _timeline;
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.room
+        .getTimeline(onUpdate: () {
+          if (mounted) setState(() {});
+        })
+        .then((timeline) {
+          if (mounted) {
+            setState(() => _timeline = timeline);
+          } else {
+            timeline.cancelSubscriptions();
+          }
+        })
+        .catchError((Object error) {
+          if (mounted) setState(() => _error = error.toString());
+        });
+  }
+
+  @override
+  void dispose() {
+    _timeline?.cancelSubscriptions();
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await widget.room.sendTextEvent(text);
+      _input.clear();
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final events = _timeline?.events
+            .where((event) => event.type == EventTypes.Message)
+            .toList() ??
+        [];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.room.getLocalizedDisplayname()),
+        backgroundColor: const Color(0xFF10152A),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: _timeline == null
+                ? const Center(child: CircularProgressIndicator())
+                : ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.all(12),
+                    itemCount: events.length,
+                    itemBuilder: (context, index) {
+                      final event = events[index];
+                      final mine = event.senderId == widget.room.client.userID;
+                      return Align(
+                        alignment:
+                            mine ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: mine
+                                ? const Color(0xFF5545B8)
+                                : const Color(0xFF202743),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (!mine)
+                                Text(
+                                  event.senderFromMemoryOrFallback
+                                      .calcDisplayname(),
+                                  style: const TextStyle(
+                                    color: Color(0xFFBDB3FF),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              Text(event.body),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: Color(0xFFFF8B96)),
+              ),
+            ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      minLines: 1,
+                      maxLines: 5,
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(
+                        hintText: 'Сообщение…',
+                        filled: true,
+                        fillColor: const Color(0xFF171D36),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _sending ? null : _send,
+                    icon: _sending
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ContactsPage extends StatelessWidget {
+  const _ContactsPage({required this.client});
+
+  final Client client;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(
+                Icons.people_outline,
+                size: 58,
+                color: Color(0xFF9B8BFF),
+              ),
+              SizedBox(height: 14),
+              Text(
+                'Контакты',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'Список пользователей и синхронизация телефонной книги — следующий этап.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xFF9BA7C9)),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+class _ProfilePage extends StatelessWidget {
+  const _ProfilePage({required this.user});
+
+  final Map<String, dynamic> user;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.account_circle_outlined,
+                size: 58,
+                color: Color(0xFF9B8BFF),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                user['nickname']?.toString() ?? 'Профиль',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                user['phone']?.toString() ?? '',
+                style: const TextStyle(color: Color(0xFF9BA7C9)),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+).hasMatch(input.trim())) {
+        final session = await secureStorage.read(key: 'session');
+        if (session == null) throw StateError('Сессия истекла. Войди заново.');
+        final response = await http
+            .post(
+              Uri.parse('$identityBase/v1/users/lookup'),
+              headers: {
+                'content-type': 'application/json',
+                'authorization': 'Bearer $session',
+              },
+              body: jsonEncode({'phone': input.trim()}),
+            )
+            .timeout(const Duration(seconds: 12));
+        final result = jsonDecode(response.body) as Map<String, dynamic>;
+        if (response.statusCode != 200) {
+          throw StateError(result['error']?.toString() ?? 'Пользователь не найден');
+        }
+        matrixUserId = (result['user'] as Map<String, dynamic>)['matrixUserId'] as String?;
+        if (matrixUserId == null || matrixUserId.isEmpty) {
+          throw StateError('У пользователя ещё не настроен зашифрованный чат.');
+        }
+      }
+      final roomId = matrixUserId != null
           ? await client.startDirectChat(
-              UserId(input.trim()),
+              UserId(matrixUserId),
               enableEncryption: true,
             )
           : await client.createGroupChat(
