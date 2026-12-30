@@ -68,3 +68,8 @@ Removed an accidentally duplicated, malformed Flutter source tail from `client/l
 - New schema is not yet applied to a Supabase project and has not been integration-tested. It currently uses Supabase Auth user IDs as principals; the existing custom phone/password identity service is not yet integrated with Supabase JWTs.
 - The current Flutter app still uses Matrix SDK and cannot use this schema directly. A transport/crypto migration and integration tests are required before it can send or receive messages.
 - Supabase Free is a prototype option, not guaranteed forever-free hosting. Russian carrier reachability remains unverified. No external service was provisioned and no production system was changed.
+
+
+- Added `infra/supabase-free/migrations/002_conversation_rpcs.sql` with atomic direct/group conversation creation (direct chats are deduplicated) and authenticated phone lookup.
+- Hardened membership RLS: admin checks now use a dedicated pinned-search-path helper to avoid recursive membership-table policy evaluation.
+- These SQL changes have been reviewed statically only; they still require execution against a fresh Supabase project and adversarial RLS tests.
