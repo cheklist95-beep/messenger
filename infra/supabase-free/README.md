@@ -51,3 +51,17 @@ The RPCs require Supabase Auth JWTs. They do not connect to the existing custom 
 Supabase Auth supports password sign-up/sign-in using a phone number. In the hosted project, enable the Phone provider and turn off phone confirmation if registration must not send an OTP. This deliberately leaves phone ownership unverified: recycled or mistyped numbers can create account-ownership risks. Supabase documents this trade-off and recommends stronger account protection for phone-based identities: https://supabase.com/docs/guides/auth/passwords
 
 The Auth profile trigger copies the Auth user's phone and nickname metadata into `snichat_profiles`. The app must still be migrated to Supabase Auth so database requests carry Supabase access tokens; the current custom identity bearer token is not accepted by these RLS policies.
+
+
+## Flutter client integration status
+
+The Flutter app now has a Supabase Auth path behind build-time configuration:
+
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+
+The GitHub Actions workflow reads these from repository Actions secrets and passes them as Dart defines to Android and Web builds. The anon key is a public client key; never put a Supabase service-role key in the app or GitHub build variables.
+
+When both values are absent, the app continues to use the existing Matrix/identity path. When both are present, phone/password authentication is routed through Supabase Auth. Registration expects Phone confirmations to be disabled; if Supabase returns no session, the app displays a setup error rather than pretending registration succeeded.
+
+The signed-in Supabase screen is currently an integration checkpoint, not a working chat screen. Message transport, client-side encryption/key exchange, group membership UX, and media UI still need to be implemented before this route can replace the existing Matrix chat client.
