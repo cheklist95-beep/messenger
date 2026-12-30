@@ -98,7 +98,7 @@ class _AuthScreenState extends State<AuthScreen> {
     if (busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
     if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFFF7B85)))),
     const SizedBox(height: 18), const Text('Подключение: $identityBase', textAlign: TextAlign.center, style: TextStyle(fontSize: 10, color: Color(0xFF7884A7))),
-  ]))))));
+  ])))))));
   }
 }
 
