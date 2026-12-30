@@ -38,7 +38,7 @@ async function provisionMatrix(phone, password) {
   const sharedSecret = process.env.MATRIX_REGISTRATION_SHARED_SECRET || '';
   const serverName = process.env.MATRIX_SERVER_NAME || '';
   if (!base || !sharedSecret || !serverName) return null;
-  const username = 'u' + crypto.createHmac('sha256', process.env.OTP_PEPPER || sharedSecret).update('snichat-matrix-user:' + phone).digest('hex').slice(0, 24);
+  const username = 'u' + crypto.createHmac('sha256', sharedSecret).update('snichat-matrix-user:' + phone).digest('hex').slice(0, 24);
   const matrixPassword = crypto.createHmac('sha256', sharedSecret).update('snichat-matrix-password:' + phone + ':' + password).digest('hex');
   const nonceResponse = await fetch(base + '/_synapse/admin/v1/register', { signal: AbortSignal.timeout(10000) });
   if (!nonceResponse.ok) throw new Error('Matrix registration endpoint is unavailable');
@@ -67,7 +67,7 @@ async function provisionMatrix(phone, password) {
 }
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
-  if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'snichat-identity', mode: production ? 'production' : 'development' });
+  if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'snichat-identity', mode: production ? 'production' : 'development', matrixProvisioningConfigured: Boolean(process.env.MATRIX_BASE_URL && process.env.MATRIX_REGISTRATION_SHARED_SECRET && process.env.MATRIX_SERVER_NAME), smsConfigured: Boolean(process.env.SMS_PROVIDER_URL && process.env.SMS_PROVIDER_TOKEN) });
   if (req.method !== 'POST') return sendJson(res, 404, { error: 'not_found' });
   const data = await body(req);
   const phone = normalizePhone(data.phone);
