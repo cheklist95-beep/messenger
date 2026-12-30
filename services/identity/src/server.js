@@ -131,6 +131,21 @@ async function route(req, res) {
     catch (error) { console.error('Matrix provisioning/login pending:', error.message); }
     return sendJson(res, 200, { ok: true, token, matrixProvisioning: matrix ? 'ready' : 'pending_configuration_or_retry', matrix, user: { phone, nickname: account.rows[0].nickname } });
   }
+  if (url.pathname === '/v1/users/lookup') {
+    const auth = String(req.headers.authorization || '');
+    const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!token) return sendJson(res, 401, { error: 'unauthorized' });
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const session = await pool.query('SELECT phone FROM snichat_sessions WHERE token_hash=$1 AND expires_at>now()', [tokenHash]);
+    if (!session.rowCount) return sendJson(res, 401, { error: 'session_expired' });
+    if (!limited('lookup:' + session.rows[0].phone, 30, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'rate_limited' });
+    const targetPhone = normalizePhone(data.phone);
+    if (!validPhone(targetPhone)) return sendJson(res, 400, { error: 'invalid_phone' });
+    if (targetPhone === session.rows[0].phone) return sendJson(res, 400, { error: 'cannot_add_self' });
+    const target = await pool.query('SELECT nickname, matrix_user FROM snichat_identity WHERE phone=$1', [targetPhone]);
+    if (!target.rowCount || !target.rows[0].matrix_user) return sendJson(res, 404, { error: 'user_not_found' });
+    return sendJson(res, 200, { ok: true, user: { nickname: target.rows[0].nickname, matrixUserId: target.rows[0].matrix_user } });
+  }
   if (url.pathname === '/v1/me') {
     const auth = String(req.headers.authorization || '');
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
