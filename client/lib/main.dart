@@ -663,12 +663,18 @@ class MatrixRoomList extends StatelessWidget {
     );
     if (input == null || input.trim().isEmpty || !context.mounted) return;
     try {
+      if (!client.encryptionEnabled) {
+        throw StateError('На этой платформе пока не подключён модуль E2EE. Чаты не будут созданы без шифрования.');
+      }
       final roomId = input.startsWith('@')
           ? await client.startDirectChat(
               UserId(input.trim()),
-              enableEncryption: client.encryptionEnabled,
+              enableEncryption: true,
             )
-          : await client.createGroupChat(groupName: input.trim());
+          : await client.createGroupChat(
+              groupName: input.trim(),
+              enableEncryption: true,
+            );
       final room = client.getRoomById(roomId);
       if (room != null && context.mounted) {
         Navigator.of(context).push(
