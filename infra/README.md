@@ -9,7 +9,7 @@
 docker compose run --rm --entrypoint /start.py synapse generate
 ```
 
-3. Edit `synapse/homeserver.yaml`: set `database` to PostgreSQL using host `postgres`, database/user `synapse`, and the password from `.env`; keep the generated signing key private. Bind Synapse to `0.0.0.0:8008` inside the container.
+3. Edit `synapse/homeserver.yaml`: set `database` to PostgreSQL using host `postgres`, database/user `synapse`, and the password from `.env`; keep the generated signing key private. Bind Synapse to `0.0.0.0:8008` inside the container. Add `registration_shared_secret` with the exact value of `MATRIX_REGISTRATION_SHARED_SECRET` from `.env`, and set `enable_registration: false` so public self-registration stays disabled. Keep this secret server-side only.
 4. Create the identity database in PostgreSQL:
 
 ```sh
@@ -23,4 +23,4 @@ Development OTP is `123456` only when `OTP_DEV_MODE=true` and `NODE_ENV` is not 
 
 ## Current boundary
 
-The identity service implements phone OTP verification and secure password hashing as a separate foundation. It does not yet provision Matrix accounts, issue login sessions, or provide a production SMS adapter for a named provider. The Flutter shell is not yet connected to this service or Matrix. Do not expose this stack to the public internet until TLS, provider integration, account provisioning, auth/session handling, backups, and security review are complete.
+The identity service implements phone OTP verification, Argon2id password hashing, bearer sessions, and server-side Matrix account provisioning through Synapse's shared-secret admin registration endpoint. On successful login it can return a Matrix access token to the authenticated client. The Matrix shared secret is never sent to the app. If Matrix is not configured or temporarily unavailable, identity registration remains available and provisioning is retried at login. The generic SMS HTTP adapter still needs a provider-specific integration and delivery test. Do not expose this stack publicly until TLS, provider integration, backups, rate-limit hardening, and security review are complete.
