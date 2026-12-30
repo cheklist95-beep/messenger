@@ -126,14 +126,10 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   final phone = TextEditingController();
-  final code = TextEditingController();
   final password = TextEditingController();
   final nickname = TextEditingController();
   bool register = false;
-  bool codeSent = false;
-  bool verified = false;
   bool busy = false;
-  String? verificationToken;
   String? error;
 
   Future<Map<String, dynamic>> post(
@@ -174,9 +170,15 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _saveMatrixSession(Map<String, dynamic> result) async {
     final matrix = result['matrix'];
     if (matrix is! Map) {
-      throw StateError(
-        'Сервер чатов пока недоступен. Аккаунт создан, попробуй войти ещё раз позже.',
-      );
+      for (final key in [
+        'matrix_access_token',
+        'matrix_homeserver',
+        'matrix_user_id',
+        'matrix_device_id',
+      ]) {
+        await secureStorage.delete(key: key);
+      }
+      return;
     }
     final accessToken = matrix['accessToken']?.toString() ?? '';
     final homeserver = matrix['homeserver']?.toString() ?? '';
@@ -191,26 +193,9 @@ class _AuthScreenState extends State<AuthScreen> {
     await secureStorage.write(key: 'matrix_device_id', value: deviceId);
   }
 
-  Future<void> requestCode() => run(() async {
-        await post('/v1/otp/request', {'phone': phone.text.trim()});
-        setState(() => codeSent = true);
-      });
-
-  Future<void> verifyCode() => run(() async {
-        final result = await post('/v1/otp/verify', {
-          'phone': phone.text.trim(),
-          'code': code.text.trim(),
-        });
-        setState(() {
-          verificationToken = result['verificationToken'] as String;
-          verified = true;
-        });
-      });
-
   Future<void> createAccount() => run(() async {
         await post('/v1/register', {
           'phone': phone.text.trim(),
-          'verificationToken': verificationToken,
           'password': password.text,
           'nickname': nickname.text.trim(),
         });
@@ -246,7 +231,6 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   void dispose() {
     phone.dispose();
-    code.dispose();
     password.dispose();
     nickname.dispose();
     super.dispose();
@@ -357,26 +341,31 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        if (!codeSent)
-                          FilledButton(
-                            onPressed: busy ? null : requestCode,
-                            child: const Text('Получить SMS-код'),
+                        TextField(
+                          controller: nickname,
+                          decoration: field('Никнейм', Icons.person_outline),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: password,
+                          obscureText: true,
+                          decoration: field(
+                            'Пароль (от 10 символов)',
+                            Icons.lock_outline,
                           ),
-                        if (codeSent && !verified) ...[
-                          TextField(
-                            controller: code,
-                            keyboardType: TextInputType.number,
-                            decoration: field(
-                              'Код подтверждения',
-                              Icons.sms_outlined,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          FilledButton(
-                            onPressed: busy ? null : verifyCode,
-                            child: const Text('Подтвердить номер'),
-                          ),
-                        ],
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton(
+                          onPressed: busy ? null : createAccount,
+                          child: Text(busy ? 'Создаём аккаунт…' : 'Зарегистрироваться'),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => register = false),
+                          child: const Text('Уже есть аккаунт? Войти'),
+                        ),
+                      ],
                         if (verified) ...[
                           TextField(
                             controller: nickname,
