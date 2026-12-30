@@ -42,3 +42,7 @@ The Matrix Dart SDK and Flutter Vodozemac are AGPL-3.0-or-later. Distribution mu
 - Identity API now supports authenticated exact-phone lookup (`POST /v1/users/lookup`) with a per-account rate limit. The Flutter client can start an encrypted direct chat by entering another Snichat user's full international phone number; group creation remains available by entering a group name.
 - CI uploads the Android debug APK immediately after its build, before attempting the web build. A web build failure therefore cannot suppress the Android artifact.
 - Identity CI validates the Node entry point and Docker Compose configuration.
+
+## Build repair — 2026-12-30
+
+Removed an accidentally duplicated, malformed Flutter source tail from `client/lib/main.dart`. The previous CI failure was caused by that corruption; a fresh Flutter analysis, test, and Android build is required before distributing an APK.
