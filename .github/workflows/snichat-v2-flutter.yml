@@ -4,6 +4,8 @@ on:
     branches: [snichat-v2-foundation]
     paths:
       - 'client/**'
+      - 'services/**'
+      - 'infra/**'
       - '.github/workflows/snichat-v2-flutter.yml'
   pull_request:
     paths:
