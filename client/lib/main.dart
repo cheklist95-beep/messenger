@@ -7,31 +7,20 @@ import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
 import 'matrix_service.dart';
-import 'supabase_auth.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 const identityBase = String.fromEnvironment(
   'SNICHAT_IDENTITY_URL',
-  defaultValue: 'http://10.0.2.2:8090',
+  defaultValue: '',
 );
 const secureStorage = FlutterSecureStorage();
 
-const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final configured = supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
-  if (configured) {
-    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
-  }
-  runApp(SnichatApp(useSupabase: configured));
+  runApp(const SnichatApp());
 }
 
 class SnichatApp extends StatelessWidget {
-  const SnichatApp({super.key, required this.useSupabase});
-
-  final bool useSupabase;
+  const SnichatApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -46,7 +35,7 @@ class SnichatApp extends StatelessWidget {
           ),
           useMaterial3: true,
         ),
-        home: useSupabase ? const SupabaseAuthGate() : const AuthGate(),
+        home: const AuthGate(),
       );
 }
 
@@ -69,7 +58,7 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _restore() async {
     final token = await secureStorage.read(key: 'session');
-    if (token != null) {
+    if (token != null && identityBase.isNotEmpty) {
       try {
         final response = await http
             .get(
@@ -150,6 +139,9 @@ class _AuthScreenState extends State<AuthScreen> {
     String path,
     Map<String, dynamic> data,
   ) async {
+    if (identityBase.isEmpty) {
+      throw StateError('Сервер Snichat не настроен для этой сборки.');
+    }
     final response = await http
         .post(
           Uri.parse('$identityBase$path'),
@@ -1010,14 +1002,71 @@ class _ContactsPage extends StatelessWidget {
       );
 }
 
-class _ProfilePage extends StatelessWidget {
+class _ProfilePage extends StatefulWidget {
   const _ProfilePage({required this.user});
 
   final Map<String, dynamic> user;
 
   @override
+  State<_ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<_ProfilePage> {
+  bool _smsEnabled = false;
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPreference();
+  }
+
+  Future<void> _loadPreference() async {
+    final value = await secureStorage.read(key: 'sms_notifications_enabled');
+    if (!mounted) return;
+    setState(() {
+      _smsEnabled = value == 'true';
+      _loading = false;
+    });
+  }
+
+  Future<void> _setSmsEnabled(bool enabled) async {
+    if (_saving || identityBase.isEmpty) return;
+    setState(() => _saving = true);
+    try {
+      final token = await secureStorage.read(key: 'session');
+      if (token == null) throw StateError('Сессия истекла. Войди заново.');
+      final response = await http.post(
+        Uri.parse('$identityBase/v1/settings/sms-notifications'),
+        headers: {
+          'content-type': 'application/json',
+          'authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'enabled': enabled}),
+      ).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
+        throw StateError('Не удалось сохранить настройку уведомлений.');
+      }
+      await secureStorage.write(
+        key: 'sms_notifications_enabled',
+        value: enabled.toString(),
+      );
+      if (mounted) setState(() => _smsEnabled = enabled);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1029,16 +1078,26 @@ class _ProfilePage extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                user['nickname']?.toString() ?? 'Профиль',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                ),
+                widget.user['nickname']?.toString() ?? 'Профиль',
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Text(
-                user['phone']?.toString() ?? '',
+                widget.user['phone']?.toString() ?? '',
                 style: const TextStyle(color: Color(0xFF9BA7C9)),
+              ),
+              const SizedBox(height: 24),
+              SwitchListTile(
+                value: _smsEnabled,
+                onChanged: _loading || _saving || identityBase.isEmpty
+                    ? null
+                    : _setSmsEnabled,
+                title: const Text('SMS о новых сообщениях'),
+                subtitle: Text(
+                  _loading
+                      ? 'Загрузка настройки…'
+                      : 'Только короткое уведомление, без текста сообщений. SMS платные.',
+                ),
               ),
             ],
           ),
