@@ -2,7 +2,7 @@
 
 ## Start the development stack
 
-1. Copy `.env.example` to `.env` and set a long random `POSTGRES_PASSWORD`.
+1. Copy `.env.example` to `.env` and set a long random `POSTGRES_PASSWORD`. Set `MATRIX_PUBLIC_BASE_URL` to the HTTPS URL mobile clients can reach (for Android emulator-only local testing, use `http://10.0.2.2:8008`; never use the Docker hostname `synapse` in the app).
 2. Generate Synapse configuration once:
 
 ```sh
@@ -18,4 +18,4 @@ Development OTP is `123456` only when `OTP_DEV_MODE=true` and `NODE_ENV` is not 
 
 ## Current boundary
 
-The identity service implements phone OTP verification, Argon2id password hashing, bearer sessions, and server-side Matrix account provisioning through Synapse's shared-secret admin registration endpoint. On successful login it can return a Matrix access token to the authenticated client. The Matrix shared secret is never sent to the app. If Matrix is not configured or temporarily unavailable, identity registration remains available and provisioning is retried at login. The generic SMS HTTP adapter still needs a provider-specific integration and delivery test. Do not expose this stack publicly until TLS, provider integration, backups, rate-limit hardening, and security review are complete.
+The identity service implements phone OTP verification, Argon2id password hashing, bearer sessions, and server-side Matrix account provisioning through Synapse's shared-secret admin registration endpoint. On successful login it can return a Matrix access token to the authenticated client. The Matrix shared secret is never sent to the app. If Matrix is not configured or temporarily unavailable, identity registration remains available and provisioning is retried at login. The Flutter client now uses the Matrix Dart SDK and native Vodozemac implementation for E2EE, and it requests encryption for new direct/group rooms. Web currently has no Vodozemac WASM bundle, so chat creation is intentionally disabled there. The generic SMS HTTP adapter still needs a provider-specific integration and delivery test. The Matrix SDK and Vodozemac are AGPL-3.0-or-later; comply with the license and source-disclosure terms when distributing the app. Do not expose this stack publicly until TLS, provider integration, backups, rate-limit hardening, and security review are complete.
