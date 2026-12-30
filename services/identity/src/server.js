@@ -1,0 +1,82 @@
+import http from 'node:http';
+import crypto from 'node:crypto';
+import argon2 from 'argon2';
+import pg from 'pg';
+
+const { Pool } = pg;
+const port = Number(process.env.PORT || 8090);
+const production = process.env.NODE_ENV === 'production';
+const devOtp = process.env.OTP_DEV_MODE === 'true';
+if (production && devOtp) throw new Error('OTP_DEV_MODE must be disabled in production');
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: true } : undefined });
+const ttl = Math.max(60, Math.min(600, Number(process.env.OTP_TTL_SECONDS || 300)));
+const attempts = new Map();
+const otpHash = (phone, code) => crypto.createHmac('sha256', process.env.OTP_PEPPER || 'local-development-only').update(phone + ':' + code).digest('hex');
+const normalizePhone = value => String(value || '').replace(/[\s()-]/g, '');
+const validPhone = value => /^\+[1-9]\d{7,14}$/.test(value);
+const sendJson = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+async function body(req) { let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 8192) throw new Error('Request too large'); } return raw ? JSON.parse(raw) : {}; }
+function limited(key, max, windowMs) { const now = Date.now(); const old = (attempts.get(key) || []).filter(t => now - t < windowMs); if (old.length >= max) return false; old.push(now); attempts.set(key, old); return true; }
+async function init() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS snichat_otp (phone text PRIMARY KEY, code_hash text NOT NULL, expires_at timestamptz NOT NULL, tries integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS snichat_identity (phone text PRIMARY KEY, password_hash text NOT NULL, nickname text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
+}
+async function deliverOtp(phone, code) {
+  if (devOtp && !production) return { delivery: 'development', hint: 'Use the configured development code.' };
+  const url = process.env.SMS_PROVIDER_URL, token = process.env.SMS_PROVIDER_TOKEN;
+  if (!url || !token) throw new Error('SMS provider is not configured');
+  const response = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ phone, message: `Your Snichat verification code: ${code}` }), signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error('SMS provider rejected the request');
+  return { delivery: 'sent' };
+}
+async function route(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'snichat-identity', mode: production ? 'production' : 'development' });
+  if (req.method !== 'POST') return sendJson(res, 404, { error: 'not_found' });
+  const data = await body(req);
+  const phone = normalizePhone(data.phone);
+  if (!validPhone(phone)) return sendJson(res, 400, { error: 'invalid_phone', hint: 'Use international format, for example +79991234567.' });
+  const ip = req.socket.remoteAddress || 'unknown';
+  if (url.pathname === '/v1/otp/request') {
+    if (!limited('otp:' + phone, 3, 60 * 60 * 1000) || !limited('ip:' + ip, 10, 60 * 60 * 1000)) return sendJson(res, 429, { error: 'rate_limited' });
+    const code = devOtp && !production ? String(process.env.OTP_DEV_CODE || '123456') : String(crypto.randomInt(100000, 1000000));
+    await pool.query('INSERT INTO snichat_otp(phone, code_hash, expires_at, tries) VALUES($1,$2,now()+($3 * interval \'1 second\'),0) ON CONFLICT(phone) DO UPDATE SET code_hash=EXCLUDED.code_hash, expires_at=EXCLUDED.expires_at, tries=0', [phone, otpHash(phone, code), ttl]);
+    try { const delivery = await deliverOtp(phone, code); return sendJson(res, 200, { ok: true, expiresIn: ttl, ...delivery }); }
+    catch (error) { await pool.query('DELETE FROM snichat_otp WHERE phone=$1', [phone]); return sendJson(res, 503, { error: 'sms_unavailable', message: error.message }); }
+  }
+  if (url.pathname === '/v1/otp/verify') {
+    const code = String(data.code || '');
+    if (!/^\d{6}$/.test(code)) return sendJson(res, 400, { error: 'invalid_code' });
+    const result = await pool.query('SELECT code_hash, expires_at, tries FROM snichat_otp WHERE phone=$1', [phone]);
+    const row = result.rows[0];
+    if (!row || new Date(row.expires_at).getTime() < Date.now() || row.tries >= 5) return sendJson(res, 400, { error: 'code_expired_or_missing' });
+    const supplied = Buffer.from(otpHash(phone, code));
+    const expected = Buffer.from(row.code_hash);
+    const valid = supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+    if (!valid) { await pool.query('UPDATE snichat_otp SET tries=tries+1 WHERE phone=$1', [phone]); return sendJson(res, 400, { error: 'wrong_code' }); }
+    await pool.query('DELETE FROM snichat_otp WHERE phone=$1', [phone]);
+    const proof = crypto.randomBytes(32).toString('base64url');
+    await pool.query('CREATE TABLE IF NOT EXISTS snichat_verified_phone (proof_hash text PRIMARY KEY, phone text NOT NULL, expires_at timestamptz NOT NULL)');
+    await pool.query('INSERT INTO snichat_verified_phone(proof_hash, phone, expires_at) VALUES($1,$2,now()+interval \'10 minutes\')', [crypto.createHash('sha256').update(proof).digest('hex'), phone]);
+    return sendJson(res, 200, { ok: true, verificationToken: proof, expiresIn: 600 });
+  }
+  if (url.pathname === '/v1/register') {
+    const proof = String(data.verificationToken || '');
+    const password = String(data.password || '');
+    const nickname = String(data.nickname || '').trim();
+    if (password.length < 10 || password.length > 128) return sendJson(res, 400, { error: 'password_length', hint: 'Password must be 10–128 characters.' });
+    if (nickname.length < 2 || nickname.length > 32) return sendJson(res, 400, { error: 'invalid_nickname' });
+    const proofHash = crypto.createHash('sha256').update(proof).digest('hex');
+    const verified = await pool.query('DELETE FROM snichat_verified_phone WHERE proof_hash=$1 AND expires_at>now() RETURNING phone', [proofHash]);
+    if (!verified.rowCount) return sendJson(res, 401, { error: 'phone_not_verified' });
+    const passwordHash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+    try { await pool.query('INSERT INTO snichat_identity(phone,password_hash,nickname) VALUES($1,$2,$3)', [verified.rows[0].phone, passwordHash, nickname]); }
+    catch (error) { if (error.code === '23505') return sendJson(res, 409, { error: 'account_exists' }); throw error; }
+    return sendJson(res, 201, { ok: true, accountCreated: true, matrixProvisioning: 'next_integration_step' });
+  }
+  return sendJson(res, 404, { error: 'not_found' });
+}
+const server = http.createServer((req, res) => { route(req, res).catch(error => { console.error('identity request failed:', error.message); if (!res.headersSent) sendJson(res, 500, { error: 'internal_error' }); else res.end(); }); });
+await init();
+server.listen(port, '0.0.0.0', () => console.log(`Snichat identity listening on ${port}`));
