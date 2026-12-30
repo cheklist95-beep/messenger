@@ -22,6 +22,7 @@ function limited(key, max, windowMs) { const now = Date.now(); const old = (atte
 async function init() {
   await pool.query(`CREATE TABLE IF NOT EXISTS snichat_otp (phone text PRIMARY KEY, code_hash text NOT NULL, expires_at timestamptz NOT NULL, tries integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS snichat_identity (phone text PRIMARY KEY, password_hash text NOT NULL, nickname text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS snichat_sessions (token_hash text PRIMARY KEY, phone text NOT NULL REFERENCES snichat_identity(phone) ON DELETE CASCADE, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
 }
 async function deliverOtp(phone, code) {
   if (devOtp && !production) return { delivery: 'development', hint: 'Use the configured development code.' };
@@ -61,6 +62,31 @@ async function route(req, res) {
     await pool.query('CREATE TABLE IF NOT EXISTS snichat_verified_phone (proof_hash text PRIMARY KEY, phone text NOT NULL, expires_at timestamptz NOT NULL)');
     await pool.query('INSERT INTO snichat_verified_phone(proof_hash, phone, expires_at) VALUES($1,$2,now()+interval \'10 minutes\')', [crypto.createHash('sha256').update(proof).digest('hex'), phone]);
     return sendJson(res, 200, { ok: true, verificationToken: proof, expiresIn: 600 });
+  }
+  if (url.pathname === '/v1/login') {
+    if (!limited('login:' + phone + ':' + ip, 8, 15 * 60 * 1000)) return sendJson(res, 429, { error: 'rate_limited' });
+    const password = String(data.password || '');
+    const account = await pool.query('SELECT password_hash, nickname FROM snichat_identity WHERE phone=$1', [phone]);
+    if (!account.rowCount || password.length > 128 || !await argon2.verify(account.rows[0].password_hash, password).catch(() => false)) return sendJson(res, 401, { error: 'invalid_credentials' });
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await pool.query('INSERT INTO snichat_sessions(token_hash,phone,expires_at) VALUES($1,$2,now()+interval \'30 days\')', [tokenHash, phone]);
+    return sendJson(res, 200, { ok: true, token, user: { phone, nickname: account.rows[0].nickname } });
+  }
+  if (url.pathname === '/v1/me') {
+    const auth = String(req.headers.authorization || '');
+    const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!token) return sendJson(res, 401, { error: 'unauthorized' });
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const account = await pool.query('SELECT i.phone, i.nickname FROM snichat_sessions s JOIN snichat_identity i ON i.phone=s.phone WHERE s.token_hash=$1 AND s.expires_at>now()', [tokenHash]);
+    if (!account.rowCount) return sendJson(res, 401, { error: 'session_expired' });
+    return sendJson(res, 200, { ok: true, user: account.rows[0] });
+  }
+  if (url.pathname === '/v1/logout') {
+    const auth = String(req.headers.authorization || '');
+    const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (token) await pool.query('DELETE FROM snichat_sessions WHERE token_hash=$1', [crypto.createHash('sha256').update(token).digest('hex')]);
+    return sendJson(res, 200, { ok: true });
   }
   if (url.pathname === '/v1/register') {
     const proof = String(data.verificationToken || '');
