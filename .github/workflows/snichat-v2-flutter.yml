@@ -7,6 +7,9 @@ on:
   pull_request:
     paths:
       - 'client/**'
+      - 'services/identity/**'
+      - 'infra/**'
+      - 'docs/**'
       - '.github/workflows/snichat-v2-flutter.yml'
 jobs:
   build-android-and-web:
