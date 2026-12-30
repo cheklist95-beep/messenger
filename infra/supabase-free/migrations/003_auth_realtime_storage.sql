@@ -69,7 +69,7 @@ on storage.objects for select to authenticated
 using (
   bucket_id = 'snichat-media'
   and split_part(name, '/', 1) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  and public.snichat_is_member(split_part(name, '/', 1)::uuid)
+  and private.snichat_is_member(split_part(name, '/', 1)::uuid)
 );
 
 drop policy if exists "members can upload own media" on storage.objects;
@@ -79,7 +79,7 @@ with check (
   bucket_id = 'snichat-media'
   and split_part(name, '/', 1) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   and split_part(name, '/', 2) = auth.uid()::text
-  and public.snichat_is_member(split_part(name, '/', 1)::uuid)
+  and private.snichat_is_member(split_part(name, '/', 1)::uuid)
 );
 
 drop policy if exists "users can delete own chat media" on storage.objects;
@@ -89,5 +89,5 @@ using (
   bucket_id = 'snichat-media'
   and split_part(name, '/', 2) = auth.uid()::text
   and split_part(name, '/', 1) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  and public.snichat_is_member(split_part(name, '/', 1)::uuid)
+  and private.snichat_is_member(split_part(name, '/', 1)::uuid)
 );
