@@ -1,6 +1,9 @@
 -- Snichat v2 serverless chat schema.
 -- Supabase Auth user IDs are used as principals. Message content is client-side ciphertext.
 create extension if not exists pgcrypto;
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
 
 create table if not exists public.snichat_profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -52,7 +55,7 @@ create index if not exists snichat_members_user_idx on public.snichat_members(us
 create index if not exists snichat_messages_timeline_idx on public.snichat_messages(conversation_id, created_at desc);
 create index if not exists snichat_messages_sender_idx on public.snichat_messages(sender_id, created_at desc);
 
-create or replace function public.snichat_is_member(target_conversation uuid)
+create or replace function private.snichat_is_member(target_conversation uuid)
 returns boolean
 language sql stable security definer
 set search_path = ''
@@ -64,7 +67,7 @@ as $$
 $$;
 
 
-create or replace function public.snichat_is_admin(target_conversation uuid)
+create or replace function private.snichat_is_admin(target_conversation uuid)
 returns boolean
 language sql stable security definer
 set search_path = ''
@@ -77,7 +80,7 @@ as $
   );
 $;
 
-create or replace function public.snichat_add_creator_as_owner()
+create or replace function private.snichat_add_creator_as_owner()
 returns trigger
 language plpgsql security definer
 set search_path = ''
@@ -92,7 +95,7 @@ $$;
 drop trigger if exists snichat_conversation_owner on public.snichat_conversations;
 create trigger snichat_conversation_owner
 after insert on public.snichat_conversations
-for each row execute function public.snichat_add_creator_as_owner();
+for each row execute function private.snichat_add_creator_as_owner();
 
 alter table public.snichat_profiles enable row level security;
 alter table public.snichat_conversations enable row level security;
@@ -125,7 +128,7 @@ with check (user_id = auth.uid());
 drop policy if exists "members can view conversations" on public.snichat_conversations;
 create policy "members can view conversations"
 on public.snichat_conversations for select to authenticated
-using (public.snichat_is_member(id));
+using (private.snichat_is_member(id));
 
 drop policy if exists "authenticated user can create conversation" on public.snichat_conversations;
 create policy "authenticated user can create conversation"
@@ -135,32 +138,32 @@ with check (created_by = auth.uid());
 drop policy if exists "members can view membership" on public.snichat_members;
 create policy "members can view membership"
 on public.snichat_members for select to authenticated
-using (public.snichat_is_member(conversation_id));
+using (private.snichat_is_member(conversation_id));
 
 drop policy if exists "owner or admin can add members" on public.snichat_members;
 create policy "owner or admin can add members"
 on public.snichat_members for insert to authenticated
-with check (public.snichat_is_admin(conversation_id));
+with check (private.snichat_is_admin(conversation_id));
 
 drop policy if exists "owner or admin can remove members" on public.snichat_members;
 create policy "owner or admin can remove members"
 on public.snichat_members for delete to authenticated
 using (
   user_id = auth.uid()
-  or public.snichat_is_admin(conversation_id)
+  or private.snichat_is_admin(conversation_id)
 );
 
 drop policy if exists "members can read encrypted messages" on public.snichat_messages;
 create policy "members can read encrypted messages"
 on public.snichat_messages for select to authenticated
-using (public.snichat_is_member(conversation_id));
+using (private.snichat_is_member(conversation_id));
 
 drop policy if exists "members can send encrypted messages" on public.snichat_messages;
 create policy "members can send encrypted messages"
 on public.snichat_messages for insert to authenticated
 with check (
   sender_id = auth.uid()
-  and public.snichat_is_member(conversation_id)
+  and private.snichat_is_member(conversation_id)
 );
 
 drop policy if exists "sender can edit own messages" on public.snichat_messages;
@@ -178,3 +181,9 @@ grant select, insert, update on public.snichat_profiles to authenticated;
 grant select, insert on public.snichat_conversations to authenticated;
 grant select, insert, delete on public.snichat_members to authenticated;
 grant select, insert, update, delete on public.snichat_messages to authenticated;
+
+revoke all on function private.snichat_is_member(uuid) from public, anon;
+revoke all on function private.snichat_is_admin(uuid) from public, anon;
+revoke all on function private.snichat_add_creator_as_owner() from public, anon;
+grant execute on function private.snichat_is_member(uuid) to authenticated;
+grant execute on function private.snichat_is_admin(uuid) to authenticated;
