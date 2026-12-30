@@ -4,13 +4,6 @@ concurrency:
   group: snichat-v2-validation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 on:
-  push:
-    branches: [snichat-v2-foundation]
-    paths:
-      - 'client/**'
-      - 'services/**'
-      - 'infra/**'
-      - '.github/workflows/snichat-v2-flutter.yml'
   pull_request:
     paths:
       - 'client/**'
