@@ -101,12 +101,26 @@ async function route(req, res) {
   }
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, service: 'snichat-identity', mode: production ? 'production' : 'development', matrixProvisioningConfigured: Boolean(process.env.MATRIX_BASE_URL && process.env.MATRIX_REGISTRATION_SHARED_SECRET && process.env.MATRIX_SERVER_NAME), smsConfigured: Boolean(process.env.SMS_RU_API_ID), smsTestMode: process.env.SMS_RU_TEST !== 'false' });
+  if (req.method === 'GET' && url.pathname === '/v1/settings') {
+    const auth = String(req.headers.authorization || '');
+    const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!token) return sendJson(res, 401, { error: 'unauthorized' });
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const result = await pool.query(
+      'SELECT i.sms_notifications_enabled FROM snichat_sessions s JOIN snichat_identity i ON i.phone=s.phone WHERE s.token_hash=$1 AND s.expires_at>now()',
+      [tokenHash]
+    );
+    if (!result.rowCount) return sendJson(res, 401, { error: 'session_expired' });
+    return sendJson(res, 200, { ok: true, smsNotificationsEnabled: result.rows[0].sms_notifications_enabled });
+  }
   if (req.method !== 'POST') return sendJson(res, 404, { error: 'not_found' });
   const data = await body(req);
   if (url.pathname === '/internal/notifications/new-message') {
     const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
     const expected = String(process.env.INTERNAL_NOTIFICATION_TOKEN || '');
-    if (!expected || supplied.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+    const suppliedBytes = Buffer.from(supplied);
+    const expectedBytes = Buffer.from(expected);
+    if (!expected || suppliedBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(suppliedBytes, expectedBytes)) {
       return sendJson(res, 401, { error: 'unauthorized' });
     }
     const recipientPhone = normalizePhone(data.phone);
