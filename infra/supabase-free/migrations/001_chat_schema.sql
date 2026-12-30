@@ -127,8 +127,7 @@ drop policy if exists "owner or admin can add members" on public.snichat_members
 create policy "owner or admin can add members"
 on public.snichat_members for insert to authenticated
 with check (
-  user_id = auth.uid()
-  or exists (
+  exists (
     select 1 from public.snichat_members actor
     where actor.conversation_id = snichat_members.conversation_id
       and actor.user_id = auth.uid() and actor.role in ('owner', 'admin')
