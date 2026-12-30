@@ -1,0 +1,28 @@
+name: Snichat v2 Flutter checks
+on:
+  push:
+    branches: [snichat-v2-foundation]
+    paths:
+      - 'client/**'
+      - '.github/workflows/snichat-v2-flutter.yml'
+  pull_request:
+    paths:
+      - 'client/**'
+      - '.github/workflows/snichat-v2-flutter.yml'
+jobs:
+  build-android-and-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --debug
+      - run: flutter build web
