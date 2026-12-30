@@ -21,7 +21,8 @@ async function body(req) { let raw = ''; for await (const chunk of req) { raw +=
 function limited(key, max, windowMs) { const now = Date.now(); const old = (attempts.get(key) || []).filter(t => now - t < windowMs); if (old.length >= max) return false; old.push(now); attempts.set(key, old); return true; }
 async function init() {
   await pool.query(`CREATE TABLE IF NOT EXISTS snichat_otp (phone text PRIMARY KEY, code_hash text NOT NULL, expires_at timestamptz NOT NULL, tries integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now())`);
-  await pool.query(`CREATE TABLE IF NOT EXISTS snichat_identity (phone text PRIMARY KEY, password_hash text NOT NULL, nickname text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS snichat_identity (phone text PRIMARY KEY, password_hash text NOT NULL, nickname text NOT NULL, matrix_user text UNIQUE, created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query('ALTER TABLE snichat_identity ADD COLUMN IF NOT EXISTS matrix_user text');
   await pool.query(`CREATE TABLE IF NOT EXISTS snichat_sessions (token_hash text PRIMARY KEY, phone text NOT NULL REFERENCES snichat_identity(phone) ON DELETE CASCADE, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
 }
 async function deliverOtp(phone, code) {
@@ -31,6 +32,38 @@ async function deliverOtp(phone, code) {
   const response = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ phone, message: `Your Snichat verification code: ${code}` }), signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error('SMS provider rejected the request');
   return { delivery: 'sent' };
+}
+async function provisionMatrix(phone, password) {
+  const base = String(process.env.MATRIX_BASE_URL || '').replace(/\/$/, '');
+  const sharedSecret = process.env.MATRIX_REGISTRATION_SHARED_SECRET || '';
+  const serverName = process.env.MATRIX_SERVER_NAME || '';
+  if (!base || !sharedSecret || !serverName) return null;
+  const username = 'u' + crypto.createHmac('sha256', process.env.OTP_PEPPER || sharedSecret).update('snichat-matrix-user:' + phone).digest('hex').slice(0, 24);
+  const matrixPassword = crypto.createHmac('sha256', sharedSecret).update('snichat-matrix-password:' + phone + ':' + password).digest('hex');
+  const nonceResponse = await fetch(base + '/_synapse/admin/v1/register', { signal: AbortSignal.timeout(10000) });
+  if (!nonceResponse.ok) throw new Error('Matrix registration endpoint is unavailable');
+  const nonceData = await nonceResponse.json();
+  const mac = crypto.createHmac('sha1', sharedSecret).update(nonceData.nonce + '\0' + username + '\0' + matrixPassword + '\0' + 'notadmin').digest('hex');
+  const registration = await fetch(base + '/_synapse/admin/v1/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ nonce: nonceData.nonce, username, password: matrixPassword, admin: false, mac }),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!registration.ok) {
+    const failure = await registration.json().catch(() => ({}));
+    if (failure.errcode !== 'M_USER_IN_USE') throw new Error('Matrix account provisioning failed: ' + (failure.errcode || registration.status));
+  }
+  const login = await fetch(base + '/_matrix/client/v3/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'm.login.password', identifier: { type: 'm.id.user', user: username }, password: matrixPassword, initial_device_display_name: 'Snichat' }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const session = await login.json().catch(() => ({}));
+  if (!login.ok || !session.access_token) throw new Error('Matrix login failed: ' + (session.errcode || login.status));
+  await pool.query('UPDATE snichat_identity SET matrix_user=$2 WHERE phone=$1', [phone, '@' + username + ':' + serverName]);
+  return { userId: session.user_id, accessToken: session.access_token, deviceId: session.device_id, homeserver: base };
 }
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
@@ -71,7 +104,10 @@ async function route(req, res) {
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     await pool.query('INSERT INTO snichat_sessions(token_hash,phone,expires_at) VALUES($1,$2,now()+interval \'30 days\')', [tokenHash, phone]);
-    return sendJson(res, 200, { ok: true, token, user: { phone, nickname: account.rows[0].nickname } });
+    let matrix = null;
+    try { matrix = await provisionMatrix(phone, password); }
+    catch (error) { console.error('Matrix provisioning/login pending:', error.message); }
+    return sendJson(res, 200, { ok: true, token, matrixProvisioning: matrix ? 'ready' : 'pending_configuration_or_retry', matrix, user: { phone, nickname: account.rows[0].nickname } });
   }
   if (url.pathname === '/v1/me') {
     const auth = String(req.headers.authorization || '');
@@ -100,7 +136,10 @@ async function route(req, res) {
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
     try { await pool.query('INSERT INTO snichat_identity(phone,password_hash,nickname) VALUES($1,$2,$3)', [verified.rows[0].phone, passwordHash, nickname]); }
     catch (error) { if (error.code === '23505') return sendJson(res, 409, { error: 'account_exists' }); throw error; }
-    return sendJson(res, 201, { ok: true, accountCreated: true, matrixProvisioning: 'next_integration_step' });
+    let matrixProvisioning = 'pending_configuration';
+    try { const matrix = await provisionMatrix(verified.rows[0].phone, password); matrixProvisioning = matrix ? 'ready' : 'pending_configuration'; }
+    catch (error) { console.error('Matrix account provisioning pending:', error.message); matrixProvisioning = 'retry_on_login'; }
+    return sendJson(res, 201, { ok: true, accountCreated: true, matrixProvisioning });
   }
   return sendJson(res, 404, { error: 'not_found' });
 }
