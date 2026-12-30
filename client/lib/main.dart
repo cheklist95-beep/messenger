@@ -37,7 +37,7 @@ class _AuthGateState extends State<AuthGate> {
   }
   @override Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_user != null) return HomeScreen(user: _user!, onLogout: () async { final token = await secureStorage.read(key: 'session'); if (token != null) { try { await http.post(Uri.parse('$identityBase/v1/logout'), headers: {'authorization': 'Bearer $token'}).timeout(const Duration(seconds: 5)); } catch (_) {} } await secureStorage.delete(key: 'session'); if (mounted) setState(() => _user = null); });
+    if (_user != null) return HomeScreen(user: _user!, onLogout: () async { final token = await secureStorage.read(key: 'session'); if (token != null) { try { await http.post(Uri.parse('$identityBase/v1/logout'), headers: {'authorization': 'Bearer $token'}).timeout(const Duration(seconds: 5)); } catch (_) {} } await secureStorage.delete(key: 'session'); await secureStorage.delete(key: 'matrix_access_token'); await secureStorage.delete(key: 'matrix_homeserver'); await secureStorage.delete(key: 'matrix_user_id'); await secureStorage.delete(key: 'matrix_device_id'); if (mounted) setState(() => _user = null); });
     return AuthScreen(onAuthenticated: (user) { if (mounted) setState(() => _user = user); });
   }
 }
@@ -68,6 +68,13 @@ class _AuthScreenState extends State<AuthScreen> {
     await post('/v1/register', {'phone': phone.text.trim(), 'verificationToken': verificationToken, 'password': password.text, 'nickname': nickname.text.trim()});
     final result = await post('/v1/login', {'phone': phone.text.trim(), 'password': password.text});
     await secureStorage.write(key: 'session', value: result['token'] as String);
+    final matrix = result['matrix'];
+    if (matrix is Map) {
+      await secureStorage.write(key: 'matrix_access_token', value: matrix['accessToken']?.toString());
+      await secureStorage.write(key: 'matrix_homeserver', value: matrix['homeserver']?.toString());
+      await secureStorage.write(key: 'matrix_user_id', value: matrix['userId']?.toString());
+      await secureStorage.write(key: 'matrix_device_id', value: matrix['deviceId']?.toString());
+    }
     widget.onAuthenticated(Map<String, dynamic>.from(result['user'] as Map));
   });
   Future<void> login() => run(() async {
