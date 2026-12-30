@@ -41,13 +41,18 @@ class SnichatMatrixService {
     );
 
     if (!kIsWeb && client.encryptionEnabled) {
-      final recoveryKey = await _storage.read(key: 'matrix_recovery_key');
-      if (recoveryKey == null || recoveryKey.isEmpty) {
-        final generated = await client.initCryptoIdentity();
-        await _storage.write(key: 'matrix_recovery_key', value: generated);
-        await _storage.write(key: 'matrix_recovery_key_pending_notice', value: generated);
-      } else {
-        await client.restoreCryptoIdentity(recoveryKey);
+      final cryptoState = await client.getCryptoIdentityState();
+      if (!cryptoState.connected) {
+        final recoveryKey = await _storage.read(key: 'matrix_recovery_key');
+        if (cryptoState.initialized && recoveryKey != null && recoveryKey.isNotEmpty) {
+          await client.restoreCryptoIdentity(recoveryKey);
+        } else if (!cryptoState.initialized) {
+          final generated = await client.initCryptoIdentity();
+          await _storage.write(key: 'matrix_recovery_key', value: generated);
+          await _storage.write(key: 'matrix_recovery_key_pending_notice', value: generated);
+        } else {
+          throw StateError('Не найден ключ восстановления E2EE для этого устройства.');
+        }
       }
     }
     return SnichatMatrixService._(client);
