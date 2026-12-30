@@ -125,20 +125,20 @@ create or replace function public.snichat_create_conversation(
 )
 returns uuid
 language sql
-security invoker
+security definer
 set search_path = ''
-as $
+as $$
   select private.snichat_create_conversation_internal(member_ids, conversation_kind, conversation_title);
-$;
+$$;
 
 create or replace function public.snichat_find_user_by_phone(target_phone text)
 returns table(user_id uuid, nickname text)
 language sql
-security invoker
+security definer
 set search_path = ''
-as $
+as $$
   select * from private.snichat_find_user_by_phone_internal(target_phone);
-$;
+$$;
 
 revoke all on function private.snichat_create_conversation_internal(uuid[], text, text) from public, anon;
 revoke all on function private.snichat_create_conversation_internal(uuid[], text, text) from authenticated;
