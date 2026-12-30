@@ -40,5 +40,12 @@ Apply SQL files in lexical order:
 
 1. `migrations/001_chat_schema.sql` — profiles, conversations, memberships, encrypted-message storage and RLS.
 2. `migrations/002_conversation_rpcs.sql` — atomic direct/group creation and authenticated phone lookup.
+3. `migrations/003_auth_realtime_storage.sql` — Auth profile provisioning, Realtime publication and private media bucket policies.
 
 The RPCs require Supabase Auth JWTs. They do not connect to the existing custom Node identity service yet. Do not expose the database until the auth bridge, migration tests and abuse controls are complete.
+
+## Phone + password without registration SMS
+
+Supabase Auth supports password sign-up/sign-in using a phone number. In the hosted project, enable the Phone provider and turn off phone confirmation if registration must not send an OTP. This deliberately leaves phone ownership unverified: recycled or mistyped numbers can create account-ownership risks. Supabase documents this trade-off and recommends stronger account protection for phone-based identities: https://supabase.com/docs/guides/auth/passwords
+
+The Auth profile trigger copies the Auth user's phone and nickname metadata into `snichat_profiles`. The app must still be migrated to Supabase Auth so database requests carry Supabase access tokens; the current custom identity bearer token is not accepted by these RLS policies.
