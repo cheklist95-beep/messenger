@@ -8,6 +8,7 @@ const port = Number(process.env.PORT || 8090);
 const production = process.env.NODE_ENV === 'production';
 const devOtp = process.env.OTP_DEV_MODE === 'true';
 if (production && devOtp) throw new Error('OTP_DEV_MODE must be disabled in production');
+if (production && (!process.env.OTP_PEPPER || process.env.OTP_PEPPER.length < 32)) throw new Error('OTP_PEPPER must be a random secret of at least 32 characters in production');
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: true } : undefined });
 const ttl = Math.max(60, Math.min(600, Number(process.env.OTP_TTL_SECONDS || 300)));
