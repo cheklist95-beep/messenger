@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
@@ -848,6 +849,42 @@ class _MatrixRoomPageState extends State<MatrixRoomPage> {
     super.dispose();
   }
 
+  Future<void> _attach() async {
+    if (_sending) return;
+    try {
+      final picked = await FilePicker.pickFile();
+      if (picked == null) return;
+      final size = picked.lengthSync() ?? await picked.length();
+      if (size > 50 * 1024 * 1024) {
+        throw StateError('Файл больше 50 МБ. Выбери файл меньшего размера.');
+      }
+      final bytes = await picked.readAsBytes();
+      if (bytes.isEmpty) throw StateError('Файл пустой или не удалось его прочитать.');
+      setState(() {
+        _sending = true;
+        _error = null;
+      });
+      final file = MatrixFile.fromMimeType(bytes: bytes, name: picked.name);
+      await widget.room.sendFileEvent(file);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString().replaceFirst('Bad state: ', ''));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _downloadAttachment(Event event) async {
+    try {
+      final file = await event.downloadAndDecryptAttachment();
+      await FilePicker.saveFile(fileName: file.name, bytes: file.bytes);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось скачать файл: $error')),
+        );
+      }
+    }
+  }
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
@@ -874,6 +911,13 @@ class _MatrixRoomPageState extends State<MatrixRoomPage> {
       appBar: AppBar(
         title: Text(widget.room.getLocalizedDisplayname()),
         backgroundColor: const Color(0xFF10152A),
+        actions: [
+          IconButton(
+            tooltip: 'Прикрепить фото, видео или файл',
+            onPressed: _sending ? null : _attach,
+            icon: const Icon(Icons.attach_file),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -915,7 +959,25 @@ class _MatrixRoomPageState extends State<MatrixRoomPage> {
                                     fontSize: 11,
                                   ),
                                 ),
-                              Text(event.body),
+                              if (event.hasAttachment)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.attach_file, size: 18),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(event.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Скачать',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => _downloadAttachment(event),
+                                      icon: const Icon(Icons.download, size: 18),
+                                    ),
+                                  ],
+                                )
+                              else
+                                Text(event.body),
                             ],
                           ),
                         ),
