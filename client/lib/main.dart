@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
 import 'matrix_service.dart';
+import 'supabase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 const identityBase = String.fromEnvironment(
   'SNICHAT_IDENTITY_URL',
@@ -14,10 +16,22 @@ const identityBase = String.fromEnvironment(
 );
 const secureStorage = FlutterSecureStorage();
 
-void main() => runApp(const SnichatApp());
+const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final configured = supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+  if (configured) {
+    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+  }
+  runApp(SnichatApp(useSupabase: configured));
+}
 
 class SnichatApp extends StatelessWidget {
-  const SnichatApp({super.key});
+  const SnichatApp({super.key, required this.useSupabase});
+
+  final bool useSupabase;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -32,7 +46,7 @@ class SnichatApp extends StatelessWidget {
           ),
           useMaterial3: true,
         ),
-        home: const AuthGate(),
+        home: useSupabase ? const SupabaseAuthGate() : const AuthGate(),
       );
 }
 
