@@ -1,4 +1,8 @@
 name: Snichat v2 Flutter checks
+
+concurrency:
+  group: snichat-v2-validation
+  cancel-in-progress: true
 on:
   push:
     branches: [snichat-v2-foundation]
@@ -14,6 +18,7 @@ on:
 jobs:
   build-android-and-web:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: client
@@ -40,6 +45,7 @@ jobs:
           retention-days: 14
   identity-service-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: services/identity
