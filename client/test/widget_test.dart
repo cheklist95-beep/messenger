@@ -2,11 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:snichat/main.dart';
 
 void main() {
-  testWidgets('Snichat opens the chat home screen', (tester) async {
-    await tester.pumpWidget(const SnichatApp());
+  testWidgets('Snichat shows phone sign-in and registration entry', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: AuthScreen(onAuthenticated: _ignoreUser),
+    ));
     expect(find.text('Snichat'), findsOneWidget);
-    expect(find.text('ТВОИ ЧАТЫ'), findsOneWidget);
-    expect(find.text('Контакты'), findsOneWidget);
-    expect(find.text('Профиль'), findsOneWidget);
+    expect(find.text('Номер телефона (+7...)'), findsOneWidget);
+    expect(find.text('Войти'), findsOneWidget);
+    expect(find.text('Создать аккаунт'), findsOneWidget);
   });
 }
+
+void _ignoreUser(Map<String, dynamic> user) {}
