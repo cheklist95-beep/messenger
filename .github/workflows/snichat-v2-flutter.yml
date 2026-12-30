@@ -28,9 +28,8 @@ jobs:
       - run: flutter test
       - name: Build Android APK
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: flutter build apk --debug --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          SNICHAT_IDENTITY_URL: ${{ vars.SNICHAT_IDENTITY_URL }}
+        run: flutter build apk --debug --dart-define=SNICHAT_IDENTITY_URL="$SNICHAT_IDENTITY_URL"
       - uses: actions/upload-artifact@v4
         with:
           name: snichat-v2-android-debug-apk
@@ -39,9 +38,8 @@ jobs:
           retention-days: 14
       - name: Build web
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: flutter build web --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          SNICHAT_IDENTITY_URL: ${{ vars.SNICHAT_IDENTITY_URL }}
+        run: flutter build web --dart-define=SNICHAT_IDENTITY_URL="$SNICHAT_IDENTITY_URL"
       - uses: actions/upload-artifact@v4
         with:
           name: snichat-v2-web-build
@@ -62,3 +60,4 @@ jobs:
       - run: npm install
       - run: npm run check
       - run: cp ../../infra/.env.example ../../infra/.env && cd ../../infra && docker compose config -q
+      - run: cp ../../infra/russia/.env.example ../../infra/russia/.env && cd ../../infra/russia && docker compose config -q
