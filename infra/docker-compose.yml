@@ -43,11 +43,6 @@ services:
       DATABASE_URL: postgres://synapse:${POSTGRES_PASSWORD}@postgres:5432/snichat_identity
       NODE_ENV: ${NODE_ENV:-development}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
-      OTP_TTL_SECONDS: "300"
-      OTP_DEV_MODE: ${OTP_DEV_MODE:-true}
-      OTP_DEV_CODE: ${OTP_DEV_CODE:-123456}
-      SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-}
-      SMS_PROVIDER_TOKEN: ${SMS_PROVIDER_TOKEN:-}
       MATRIX_BASE_URL: http://synapse:8008
       MATRIX_PUBLIC_BASE_URL: ${MATRIX_PUBLIC_BASE_URL:-http://10.0.2.2:8008}
       MATRIX_SERVER_NAME: ${MATRIX_SERVER_NAME:-localhost}
