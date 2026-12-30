@@ -77,3 +77,23 @@ Removed an accidentally duplicated, malformed Flutter source tail from `client/l
 - Moved privileged RLS helpers and internal chat RPC implementations into a non-exposed `private` schema; only authenticated invoker wrappers remain in the public API schema. This is static hardening, not a substitute for running Supabase RLS tests.
 - Added Flutter Supabase Auth path using phone + password (no OTP), with nickname metadata, input validation, session restoration via Supabase SDK and sign-out. Android/Web CI builds accept `SUPABASE_URL` and `SUPABASE_ANON_KEY` from Actions secrets. If secrets are absent, the old Matrix/identity route remains active. The Supabase signed-in screen is a checkpoint only; chat transport and E2EE are not yet migrated.
 - Tightened the internal RPC privilege boundary: privileged implementations are no longer directly executable by authenticated clients; public wrappers invoke them as a definer after validating auth context.
+
+
+## Russia no-VPN deployment work — 2026-12-30
+
+- Added `infra/russia/` deployment profile: PostgreSQL, pinned Matrix Synapse, identity API and Caddy HTTPS reverse proxy. Runtime routing is direct to the VPS; Cloudflare Worker/Tunnel and Supabase Cloud are not required.
+- The deployment profile uses persistent Docker volumes and exposes only HTTP/HTTPS publicly. Database, Synapse and identity ports remain internal to the Docker network.
+- The Flutter app no longer switches to the Supabase-only account checkpoint. It uses the configurable `SNICHAT_IDENTITY_URL` build define and the Matrix URL returned by the identity API. CI accepts the identity endpoint as the `SNICHAT_IDENTITY_URL` repository variable.
+- Added SMS notification opt-in in the profile and a server-side SMS.RU adapter. Registration/login still do not send SMS. The internal notification endpoint requires a server-only token, checks user opt-in, rate-limits sends, and sends generic text only. SMS test mode is on by default.
+- Supabase migrations are retained as an archived, un-applied prototype and are not part of the Russia runtime path.
+
+## Remaining blockers before a real Russia no-VPN release
+
+- The VPS, public IP, domains, DNS and HTTPS deployment have not been provisioned. The direct-hosting profile is code/config only; it has not been deployed.
+- A permanent free Russian VPS has not been confirmed. Free trials/credits are not treated as production hosting.
+- The app build must be configured with a real `SNICHAT_IDENTITY_URL` repository variable after the API is deployed.
+- Synapse config still needs first-time generation and production values (PostgreSQL connection, public_baseurl, shared registration secret); backups and restore must be tested.
+- The SMS adapter is not yet called from a Matrix message-event worker. The UI preference and protected sending hook are ready, but automatic new-message SMS is not active. SMS.RU account/API ID and paid balance are required for real delivery.
+- Media UI (photos/video/voice/files) is not migrated or verified on the Russia profile.
+- Test API, Matrix sync, encrypted messages and media on MTS, Beeline, MegaFon and T2 mobile data without VPN. No carrier test has been performed yet.
+- Existing production Render service and release branch remain untouched.
